@@ -1,12 +1,12 @@
 #!/bin/zsh
-# 构建 DiskHealth.app（菜单栏磁盘健康监控）
+# 构建 GaugeHarbor.app（macOS 菜单栏系统监控）
 set -euo pipefail
 cd "$(dirname "$0")"
 
-APP_NAME="DiskHealth"
+APP_NAME="GaugeHarbor"
 BUILD="build"
 mkdir -p "$BUILD"
-staging=$(mktemp -d "$BUILD/.DiskHealth.XXXXXXXX")
+staging=$(mktemp -d "$BUILD/.GaugeHarbor.XXXXXXXX")
 trap 'rm -rf -- "$staging"' EXIT
 trap 'exit 1' HUP INT TERM
 APP="$staging/$APP_NAME.app"

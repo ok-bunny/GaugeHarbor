@@ -20,9 +20,7 @@ button, input { font: inherit; }
 .top { border-bottom: 1px solid var(--line); }
 .navbar { min-height: 4.5rem; display: flex; gap: 1.3rem; align-items: center; }
 .brand { display: inline-flex; align-items: center; gap: .65rem; font-weight: 720; font-size: 1.17rem; letter-spacing: -.04em; color: #f5faf8; text-decoration: none; }
-.mark { width: 1.95rem; height: 1.95rem; border-radius: .5rem; background: #b6f1cc; position: relative; display: inline-block; flex: none; }
-.mark::before, .mark::after { content: ""; position: absolute; inset: .44rem .36rem auto; height: .33rem; border-radius: .14rem; border: .12rem solid #24443c; }
-.mark::after { top: 1.04rem; background: radial-gradient(circle at 78% 52%, #24443c 0 .08rem, transparent .095rem); }
+.mark { display: block; width: 2.25rem; height: 2.25rem; object-fit: contain; flex: none; }
 .navlinks { margin-left: auto; display: flex; align-items: center; gap: 1.45rem; font-size: .9rem; }
 .navlinks a, .langs a { text-decoration: none; }
 .navlinks a:hover, .langs a:hover, footer a:hover { text-decoration: underline; text-underline-offset: .22em; }
@@ -71,7 +69,11 @@ h1 span { display: block; color: var(--mint); }
 .bar p, .drive { display: flex; justify-content: space-between; line-height: 1.4; font-size: .82rem; }
 .track { display: block; height: .23rem; margin-top: .18rem; border-radius: 1rem; background: #738285; }
 .track::before { display: block; width: calc(var(--value)*1%); height: 100%; content: ""; border-radius: inherit; background: #b4ecd8; }
-.drive { border-top: 1px solid #91b0ad52; margin-top: .65rem; padding-top: .55rem; }
+.network-rates { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem .65rem; margin: .6rem 0 0; color: #c9dada; font-size: .75rem; }
+.network-rates div { display: flex; align-items: baseline; gap: .25rem; }
+.network-rates dd { margin: 0; color: #f6fbf9; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.preview:has(input[value="expanded"]:checked) .drive { display: flex; }
+.drive { display: none; border-top: 1px solid #91b0ad52; margin-top: .65rem; padding-top: .55rem; }
 .info { background: var(--paper); color: var(--ink); }
 .info-grid { padding-block: clamp(3.2rem, 6.5vw, 5.7rem); display: grid; grid-template-columns: 1.14fr 1fr; gap: clamp(2rem, 7vw, 6rem); }
 h2 { font-size: clamp(1.7rem, 2.8vw, 2.55rem); line-height: 1.2; font-weight: 660; letter-spacing: -.05em; }

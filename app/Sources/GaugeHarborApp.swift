@@ -95,7 +95,7 @@ final class DiskStore: ObservableObject {
 // MARK: - 菜单栏应用入口
 
 @main
-struct DiskHealthApp: App {
+struct GaugeHarborApp: App {
     @StateObject private var store = DiskStore()
 
     var body: some Scene {
@@ -103,16 +103,14 @@ struct DiskHealthApp: App {
             ContentView()
                 .environmentObject(store)
         } label: {
-            switch store.overall {
-            case .critical:
-                Image(systemName: "externaldrive.badge.exclamationmark")
-                    .foregroundStyle(.red)
-            case .warning:
-                Image(systemName: "externaldrive.badge.exclamationmark")
-                    .foregroundStyle(.yellow)
-            default:
-                Image(systemName: "externaldrive")
+            HStack(spacing: 2) {
+                Image(systemName: "gauge.with.dots.needle.50percent")
+                if store.overall >= .warning {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .foregroundStyle(store.overall == .critical ? Color.red : Color.orange)
+                }
             }
+            .accessibilityLabel("GaugeHarbor · 磁盘健康\(store.overall.label)")
         }
         .menuBarExtraStyle(.window)
     }

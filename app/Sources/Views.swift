@@ -127,7 +127,7 @@ struct DiskHealthHeader: View {
     }
 }
 
-// MARK: - CPU、内存与交换空间
+// MARK: - 系统资源
 
 enum ResourceMeterColors {
     static let lightDetail = Color(.sRGB, red: 0.24, green: 0.26, blue: 0.29)
@@ -201,16 +201,17 @@ struct ResourceUsageView: View {
             metric("内存", fraction: monitor.memory?.fraction, detail: monitor.memory?.capacityText)
             swapMetric
                 .help("Swap 交换空间用量，显示已用容量 / 系统已分配容量")
+            NetworkRateView(rate: monitor.networkRate)
             if !compact {
                 HStack {
-                    Toggle("每 2 秒刷新 CPU、内存和交换空间", isOn: Binding(
+                    Toggle("每 2 秒刷新 CPU、内存、Swap 和网速", isOn: Binding(
                         get: { monitor.autoRefresh }, set: { monitor.setAutoRefresh($0) }))
                         .toggleStyle(.switch).controlSize(.mini)
                     Spacer()
                     Button("刷新一次") { monitor.refresh() }
                         .controlSize(.small)
                         .disabled(monitor.isRefreshing)
-                        .help("立即采样 CPU、内存和交换空间")
+                        .help("立即采样 CPU、内存、交换空间和网速")
                 }
             }
         }

@@ -6,14 +6,17 @@ struct WidgetResourceRings: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        HStack(alignment: .top, spacing: 4) {
-            ring("CPU", fraction: monitor.cpuUsage)
-            ring("内存", fraction: monitor.memory?.fraction, detail: monitor.memory?.capacityText)
-            if let swap = monitor.swap, swap.totalBytes > 0 {
-                ring("Swap", fraction: swap.fraction, percent: swap.swapPercentText, detail: swap.capacityText)
-            } else {
-                ring("Swap", fraction: nil, detail: monitor.swap == nil ? nil : "尚未分配")
+        VStack(spacing: 6) {
+            HStack(alignment: .top, spacing: 4) {
+                ring("CPU", fraction: monitor.cpuUsage)
+                ring("内存", fraction: monitor.memory?.fraction, detail: monitor.memory?.capacityText)
+                if let swap = monitor.swap, swap.totalBytes > 0 {
+                    ring("Swap", fraction: swap.fraction, percent: swap.swapPercentText, detail: swap.capacityText)
+                } else {
+                    ring("Swap", fraction: nil, detail: monitor.swap == nil ? nil : "尚未分配")
+                }
             }
+            NetworkRateView(rate: monitor.networkRate)
         }
         .font(.system(size: 10))
     }
