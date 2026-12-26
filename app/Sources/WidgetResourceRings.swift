@@ -6,57 +6,52 @@ struct WidgetResourceRings: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 9) {
             HStack(alignment: .top, spacing: 4) {
-                ring("CPU", fraction: monitor.cpuUsage)
-                ring("内存", fraction: monitor.memory?.fraction, detail: monitor.memory?.capacityText)
-                if let swap = monitor.swap, swap.totalBytes > 0 {
-                    ring("Swap", fraction: swap.fraction, percent: swap.swapPercentText, detail: swap.capacityText)
-                } else {
-                    ring("Swap", fraction: nil, detail: monitor.swap == nil ? nil : "尚未分配")
+                ForEach(ResourceReading.readings(from: monitor)) { reading in
+                    ring(reading)
                 }
             }
-            NetworkRateView(rate: monitor.networkRate)
+            NetworkRateView(rate: monitor.networkRate, compact: true)
         }
-        .font(.system(size: 10))
     }
 
-    private func ring(_ name: String, fraction: Double?, percent: String? = nil,
-                      detail: String? = nil) -> some View {
-        let value = percent ?? fraction?.formatted(.percent.precision(.fractionLength(0))) ?? "—"
-        return VStack(spacing: 3) {
+    private func ring(_ reading: ResourceReading) -> some View {
+        VStack(spacing: 3) {
             ZStack {
-                Circle().strokeBorder(scheme == .dark ? ResourceMeterColors.darkTrack : Color.secondary.opacity(0.25),
-                                      lineWidth: 4)
-                if let fraction {
-                    let progress = min(max(fraction, 0), 1)
+                Circle().strokeBorder(MonitorStyle.track(scheme), lineWidth: 4)
+                if let fraction = reading.fraction {
                     Circle().inset(by: 2)
-                        .trim(from: 0, to: progress)
-                        .stroke(scheme == .dark ? ResourceMeterColors.darkFill : Color.accentColor,
-                                style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                        .trim(from: 0, to: min(max(fraction, 0), 1))
+                        .stroke(reading.kind.tint(in: scheme), style: StrokeStyle(lineWidth: 4, lineCap: .round))
                         .rotationEffect(.degrees(-90))
-                        .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: progress)
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: fraction)
                 }
-                Text(verbatim: value)
-                    .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
+                Text(verbatim: reading.value)
+                    .font(.system(size: 12, weight: .semibold, design: .rounded).monospacedDigit())
+                    .lineLimit(1).minimumScaleFactor(0.78).padding(.horizontal, 4)
             }
-            .frame(width: 48, height: 48)
-            Text(verbatim: name).fontWeight(.semibold)
-            if let detail {
+            .frame(width: 50, height: 50)
+            Text(verbatim: reading.kind.rawValue).font(.system(size: 10, weight: .semibold))
+            if let detail = reading.detail {
                 ViewThatFits(in: .horizontal) {
                     Text(verbatim: detail).fixedSize()
                     Text(verbatim: detail.replacingOccurrences(of: " / ", with: " /\n"))
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .font(.system(size: 9).monospacedDigit())
-                .foregroundStyle(scheme == .dark ? ResourceMeterColors.darkDetail : ResourceMeterColors.lightDetail)
+                .foregroundStyle(MonitorStyle.detail(scheme))
                 .multilineTextAlignment(.center)
+                .padding(.horizontal, 3)
             }
         }
-        .foregroundStyle(scheme == .dark ? ResourceMeterColors.darkPrimary : Color.primary)
-        .frame(minWidth: 0, maxWidth: .infinity)
+        .foregroundStyle(MonitorStyle.ink(scheme))
+        .padding(.vertical, 5)
+        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(RoundedRectangle(cornerRadius: 8)
+            .fill(reading.kind.tint(in: scheme).opacity(scheme == .dark ? 0.085 : 0.06)))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: name))
-        .accessibilityValue(Text(verbatim: [value, detail].compactMap { $0 }.joined(separator: "，")))
+        .accessibilityLabel(Text(verbatim: reading.kind.rawValue))
+        .accessibilityValue(Text(verbatim: [reading.value, reading.detail].compactMap { $0 }.joined(separator: "，")))
     }
 }

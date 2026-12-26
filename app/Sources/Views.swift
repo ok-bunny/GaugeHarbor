@@ -1,264 +1,131 @@
 import SwiftUI
 import AppKit
 
-// MARK: - 主面板
-
 struct ContentView: View {
-    @EnvironmentObject var store: DiskStore
+    @EnvironmentObject private var store: DiskStore
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Divider()
+        if #available(macOS 15, *) {
+            panel.containerBackground(.clear, for: .window)
+        } else {
+            panel
+        }
+    }
+
+    private var panel: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            masthead
+                .padding(.horizontal, 14).padding(.vertical, 12)
             ResourceUsageView(monitor: store.resources)
-                .padding(.horizontal, 12).padding(.vertical, 8)
-            Divider()
+                .padding(.horizontal, 12)
+            diskToolbar
+                .padding(.horizontal, 15).padding(.top, 14).padding(.bottom, 7)
             ScrollView {
-                VStack(spacing: 10) {
+                VStack(spacing: 8) {
                     if store.disks.isEmpty {
-                        emptyView
+                        VStack(spacing: 7) {
+                            Image(systemName: "externaldrive.badge.questionmark").font(.title2)
+                            Text(store.isRefreshing ? "正在检测磁盘…" : "未发现物理磁盘").font(.callout)
+                        }
+                        .foregroundStyle(MonitorStyle.detail(scheme))
+                        .frame(maxWidth: .infinity).padding(.vertical, 26)
                     } else {
                         ForEach(store.disks) { DiskCard(entry: $0) }
                     }
                 }
-                .padding(12)
-            }
-            Divider()
-            footer
-        }
-        .frame(width: 400, height: 560)
-    }
-
-    private var header: some View {
-        HStack(alignment: .top, spacing: 8) {
-            DiskHealthHeader(disks: store.disks, isRefreshing: store.isRefreshing)
-            if store.isRefreshing {
-                ProgressView().controlSize(.small)
-            } else if let t = store.lastRefresh {
-                Text(t.formatted(.relative(presentation: .named)))
-                    .font(.caption).foregroundStyle(.secondary).fixedSize()
+                .padding(.horizontal, 12).padding(.bottom, 12)
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 8)
+        .foregroundStyle(MonitorStyle.ink(scheme))
+        .frame(width: 400, height: min(590, (NSScreen.main?.visibleFrame.height ?? 680) - 36))
+        .background(MenuGlassBackground().allowsHitTesting(false).accessibilityHidden(true))
     }
 
-    private var emptyView: some View {
-        VStack(spacing: 8) {
-            Image(systemName: "externaldrive.badge.questionmark")
-                .font(.largeTitle).foregroundStyle(.secondary)
-            Text("未发现物理磁盘").foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity).padding(.vertical, 40)
-    }
-
-    private var footer: some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 10) {
-                Toggle("磁盘自动刷新",
-                       isOn: Binding(get: { store.autoRefresh }, set: { store.setAutoRefresh($0) }))
-                    .toggleStyle(.switch).controlSize(.mini)
-                Picker("间隔", selection: Binding(get: { store.refreshInterval },
-                                                  set: { store.setRefreshInterval($0) })) {
-                    Text("10 秒").tag(TimeInterval(10))
-                    Text("30 秒").tag(TimeInterval(30))
-                    Text("1 分钟").tag(TimeInterval(60))
-                    Text("5 分钟").tag(TimeInterval(300))
-                    Text("1 小时").tag(TimeInterval(3600))
-                }
-                .pickerStyle(.menu).frame(width: 96)
-                .disabled(!store.autoRefresh)
-                Spacer()
+    private var masthead: some View {
+        HStack(alignment: .top, spacing: 9) {
+            Image(nsImage: NSImage(named: "AppIcon") ?? NSApp.applicationIconImage)
+                .resizable().interpolation(.high).frame(width: 32, height: 32)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("GaugeHarbor").font(.system(size: 17, weight: .semibold, design: .rounded))
+                DiskHealthHeader(disks: store.disks, isRefreshing: store.isRefreshing, complete: store.diskScanComplete)
             }
-            .font(.caption)
-            HStack(spacing: 10) {
-                Button {
-                    store.refresh()
-                } label: {
-                    Label("刷新磁盘", systemImage: "arrow.clockwise")
-                }
-                .disabled(store.isRefreshing)
-                Toggle("桌面小组件",
-                       isOn: Binding(get: { store.widgetVisible }, set: { store.setWidgetVisible($0) }))
-                    .toggleStyle(.switch).controlSize(.mini)
-                Spacer()
-                Button {
-                    NSApp.terminate(nil)
-                } label: {
-                    Text("退出")
+            Spacer(minLength: 2)
+            Toggle(isOn: Binding(get: { store.widgetVisible }, set: store.setWidgetVisible)) {
+                Label("小组件", systemImage: "rectangle.on.rectangle")
+            }
+            .toggleStyle(.button).controlSize(.small)
+            .help("显示或隐藏桌面小组件")
+            Menu {
+                Toggle("面板数据导出", isOn: Binding(get: { store.panelExportEnabled }, set: store.setPanelExportEnabled))
+                    .help("将当前采样写入本机 GaugeHarbor/Panel/status.json，供导航面板读取")
+                Divider()
+                Button("退出 GaugeHarbor") { NSApp.terminate(nil) }
+            } label: {
+                Image(systemName: "ellipsis.circle").font(.system(size: 16))
+                    .frame(width: 24, height: 23)
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .help("更多选项").accessibilityLabel("更多选项")
+        }
+    }
+
+    private var diskToolbar: some View {
+        HStack(spacing: 6) {
+            SectionHeading(title: "物理磁盘", symbol: "externaldrive")
+                .font(.subheadline)
+            if let date = store.lastRefresh {
+                Text(date.formatted(date: .omitted, time: .shortened)).font(.caption2.monospacedDigit())
+                    .foregroundStyle(MonitorStyle.detail(scheme))
+                    .help("上次磁盘更新时间").accessibilityLabel("上次磁盘更新").accessibilityValue(Text(date, style: .time))
+            }
+            Spacer(minLength: 2)
+            Toggle("自动", isOn: Binding(get: { store.autoRefresh }, set: store.setAutoRefresh))
+                .toggleStyle(.switch).controlSize(.mini).font(.caption)
+                .help("磁盘自动刷新").accessibilityLabel("磁盘自动刷新")
+            Picker("磁盘刷新间隔", selection: Binding(get: { store.refreshInterval }, set: store.setRefreshInterval)) {
+                ForEach(DiskStore.refreshOptions, id: \.seconds) { option in
+                    Text(verbatim: option.label).tag(option.seconds)
                 }
             }
-            .font(.caption)
+            .labelsHidden().pickerStyle(.menu).controlSize(.small).fixedSize()
+            .disabled(!store.autoRefresh)
+            RefreshButton(label: "刷新磁盘", busy: store.isRefreshing, action: store.refresh)
         }
-        .padding(.horizontal, 12).padding(.vertical, 8)
     }
-
 }
 
 struct DiskHealthHeader: View {
     let disks: [DiskEntry]
     let isRefreshing: Bool
+    var complete = true
     var compact = false
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            ForEach(DiskHealthSummaryLine.lines(for: disks, isRefreshing: isRefreshing)) { line in
-                HStack(alignment: .firstTextBaseline, spacing: compact ? 6 : 8) {
-                    Circle().fill(color(for: line.level))
-                        .frame(width: compact ? 8 : 10, height: compact ? 8 : 10)
-                        .accessibilityHidden(true)
+            ForEach(DiskHealthSummaryLine.lines(for: disks, isRefreshing: isRefreshing, complete: complete)) { line in
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Image(systemName: line.level.symbol)
+                        .foregroundStyle(line.level.tint(in: scheme)).accessibilityHidden(true)
                     Text(verbatim: line.title)
+                        .lineLimit(compact ? 2 : nil)
                         .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityHint(Text(verbatim: line.details))
                 }
-                .help(line.details)
+                .help(line.details).accessibilityElement(children: .combine)
+                .accessibilityHint(Text(verbatim: line.details))
             }
         }
-        .font(compact ? .system(size: 11, weight: .bold) : .headline)
+        .font(.system(size: compact ? 11 : 10, weight: compact ? .semibold : .medium))
         .frame(maxWidth: .infinity, alignment: .leading)
     }
-
-    private func color(for level: HealthLevel) -> Color {
-        switch level {
-        case .ok: return .green
-        case .warning: return .yellow
-        case .critical: return .red
-        case .unknown: return .gray
-        }
-    }
 }
-
-// MARK: - 系统资源
-
-enum ResourceMeterColors {
-    static let lightDetail = Color(.sRGB, red: 0.24, green: 0.26, blue: 0.29)
-    static let darkFill = Color(.sRGB, red: 0.65, green: 0.92, blue: 0.85)
-    static let darkTrack = Color(.sRGB, red: 0.45, green: 0.46, blue: 0.47)
-    static let darkPrimary = Color(.sRGB, red: 0.96, green: 0.97, blue: 0.98)
-    static let darkDetail = Color(.sRGB, red: 0.82, green: 0.84, blue: 0.85)
-}
-
-struct DarkResourceMeterBar: View {
-    let fraction: Double
-    var fill = ResourceMeterColors.darkFill
-
-    var body: some View {
-        GeometryReader { geometry in
-            ZStack(alignment: .leading) {
-                Capsule().fill(ResourceMeterColors.darkTrack)
-                Capsule().fill(fill)
-                    .frame(width: geometry.size.width * min(max(fraction, 0), 1))
-            }
-        }
-        .frame(height: 4)
-    }
-}
-
-extension MemoryUsage {
-    var capacityText: String {
-        let used = usedBytes == 0 ? "0 B" :
-            ByteCountFormatter.string(fromByteCount: usedBytes, countStyle: .memory)
-        let total = ByteCountFormatter.string(fromByteCount: totalBytes, countStyle: .memory)
-        return "\(used) / \(total)"
-    }
-
-    var swapPercentText: String {
-        fraction > 0 && fraction < 0.001
-            ? "<0.1%" : fraction.formatted(.percent.precision(.fractionLength(0...1)))
-    }
-}
-
-struct ResourceSampleHeader: View {
-    @ObservedObject var monitor: ResourceMonitor
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        HStack {
-            Text("系统资源").fontWeight(.semibold)
-                .foregroundStyle(scheme == .dark ? ResourceMeterColors.darkPrimary : Color.primary)
-            Spacer()
-            Text(sampleStatus).monospacedDigit()
-                .foregroundStyle(scheme == .dark ? ResourceMeterColors.darkDetail : ResourceMeterColors.lightDetail)
-        }
-    }
-
-    private var sampleStatus: String {
-        if monitor.isRefreshing { return "采样中…" }
-        guard let date = monitor.lastRefresh else { return "暂无采样" }
-        let time = date.formatted(date: .omitted, time: .standard)
-        return monitor.autoRefresh ? "采样 \(time)" : "已暂停 · \(time)"
-    }
-}
-
-struct ResourceUsageView: View {
-    @ObservedObject var monitor: ResourceMonitor
-    @Environment(\.colorScheme) private var scheme
-    var compact = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: compact ? 4 : 6) {
-            if !compact { ResourceSampleHeader(monitor: monitor) }
-            metric("CPU", fraction: monitor.cpuUsage)
-            metric("内存", fraction: monitor.memory?.fraction, detail: monitor.memory?.capacityText)
-            swapMetric
-                .help("Swap 交换空间用量，显示已用容量 / 系统已分配容量")
-            NetworkRateView(rate: monitor.networkRate)
-            if !compact {
-                HStack {
-                    Toggle("每 2 秒刷新 CPU、内存、Swap 和网速", isOn: Binding(
-                        get: { monitor.autoRefresh }, set: { monitor.setAutoRefresh($0) }))
-                        .toggleStyle(.switch).controlSize(.mini)
-                    Spacer()
-                    Button("刷新一次") { monitor.refresh() }
-                        .controlSize(.small)
-                        .disabled(monitor.isRefreshing)
-                        .help("立即采样 CPU、内存、交换空间和网速")
-                }
-            }
-        }
-        .font(compact ? .system(size: 10) : .caption)
-    }
-
-    @ViewBuilder
-    private var swapMetric: some View {
-        let label = compact ? "Swap" : "交换空间（Swap）"
-        if let swap = monitor.swap, swap.totalBytes > 0 {
-            metric(label, fraction: swap.fraction, detail: swap.capacityText, valueText: swap.swapPercentText)
-        } else {
-            metric(label, fraction: nil, valueText: monitor.swap == nil ? "—" : "尚未分配")
-        }
-    }
-
-    private func metric(_ name: String, fraction: Double?, detail: String? = nil,
-                        valueText: String? = nil) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 6) {
-                Text(name)
-                if let detail {
-                    Text(detail).monospacedDigit()
-                        .foregroundStyle(scheme == .dark ? ResourceMeterColors.darkDetail : ResourceMeterColors.lightDetail)
-                }
-                Spacer()
-                Text(valueText ?? fraction.map { $0.formatted(.percent.precision(.fractionLength(0))) } ?? "—")
-                    .monospacedDigit()
-            }
-            .foregroundStyle(scheme == .dark ? ResourceMeterColors.darkPrimary : Color.primary)
-            if let fraction {
-                if scheme == .dark {
-                    DarkResourceMeterBar(fraction: fraction).frame(height: 12).accessibilityHidden(true)
-                } else {
-                    ProgressView(value: fraction).controlSize(.mini).accessibilityHidden(true)
-                }
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
-
-// MARK: - 磁盘卡片
 
 struct DiskCard: View {
     let entry: DiskEntry
     @EnvironmentObject private var store: DiskStore
+    @Environment(\.colorScheme) private var scheme
 
     private var expanded: Binding<Bool> {
         Binding(
@@ -270,118 +137,103 @@ struct DiskCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 8) {
-                Circle().fill(statusColor).frame(width: 9, height: 9)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(entry.displayName.isEmpty ? entry.bsd : entry.displayName)
-                        .font(.system(.body, design: .rounded).weight(.semibold))
+                Image(systemName: entry.info.is_internal == 1 ? "internaldrive" : "externaldrive")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(statusColor).frame(width: 30, height: 30)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(statusColor.opacity(0.11)))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(entry.displayName.isEmpty ? "未命名磁盘" : entry.displayName)
+                        .font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                        .help(entry.displayName)
+                    Text(verbatim: [entry.bsd, entry.info.is_internal == 1 ? "内置" : "外接", entry.transport,
+                                    entry.sizeText == "—" ? "" : entry.sizeText].filter { !$0.isEmpty }.joined(separator: " · "))
+                        .font(.caption2).foregroundStyle(MonitorStyle.detail(scheme))
                         .lineLimit(1).truncationMode(.middle)
-                    HStack(spacing: 6) {
-                        Text(entry.bsd)
-                        if entry.info.is_internal == 1 { Text("内置") } else { Text("外接") }
-                        if !entry.transport.isEmpty { Text(entry.transport) }
-                        if !entry.sizeText.isEmpty && entry.sizeText != "—" { Text(entry.sizeText) }
-                    }
-                    .font(.caption).foregroundStyle(.secondary)
                 }
-                Spacer()
-                VStack(alignment: .trailing, spacing: 3) {
-                    Text(entry.health.label)
-                        .font(.caption.weight(.bold)).foregroundStyle(statusColor)
-                    if let tempC = entry.tempC {
-                        Text("\(tempC)°C")
-                            .font(.system(.title3, design: .rounded).monospacedDigit())
-                            .foregroundStyle(tempC >= 70 ? .red : (tempC >= 60 ? .orange : .primary))
-                    }
+                Spacer(minLength: 3)
+                if let temp = entry.tempC {
+                    Text("\(temp)°C")
+                        .font(.system(size: 15, weight: .medium, design: .rounded).monospacedDigit())
+                        .foregroundStyle(temp >= 70 ? Color.red : (temp >= 60 ? .orange : MonitorStyle.ink(scheme)))
                 }
+                Text(entry.health.label).font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(statusColor).padding(.horizontal, 6).padding(.vertical, 3)
+                    .background(Capsule().fill(statusColor.opacity(scheme == .dark ? 0.16 : 0.09)))
             }
 
             if entry.hasNVMeDetail {
-                // 寿命/备件进度
                 VStack(spacing: 4) {
-                    meter(label: "已用寿命", value: Double(min(entry.info.percentage_used, 100)),
-                          display: "\(entry.info.percentage_used)%")
+                    meter(label: "已用寿命", value: Double(entry.info.percentage_used),
+                          display: "\(entry.info.percentage_used)%", tint: entry.info.percentage_used >= 80 ? .orange : MonitorStyle.accent(scheme))
                     meter(label: "可用备件", value: Double(entry.info.spare),
-                          display: "\(entry.info.spare)% / 阈值 \(entry.info.spare_threshold)%")
+                          display: "\(entry.info.spare)% / 阈值 \(entry.info.spare_threshold)%",
+                          tint: entry.info.spare < entry.info.spare_threshold ? .orange : MonitorStyle.accent(scheme))
                 }
             }
 
-            if !entry.healthReasons.isEmpty {
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(entry.healthReasons, id: \.self) { r in
-                        Label(r, systemImage: entry.health >= .warning ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                            .font(.caption)
-                            .foregroundStyle(entry.health >= .warning ? .orange : .secondary)
-                    }
-                }
+            ForEach(entry.healthReasons, id: \.self) { reason in
+                Label(reason, systemImage: entry.health.symbol)
+                    .font(.caption)
+                    .foregroundStyle(entry.health >= .warning ? statusColor : MonitorStyle.detail(scheme))
             }
-
             if entry.smartDetailUnavailable {
                 Label("未取得可用的 SMART 数据", systemImage: "info.circle")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(MonitorStyle.detail(scheme))
             }
 
             DisclosureGroup(isExpanded: expanded) {
                 detail
             } label: {
-                Text("详细数据").font(.caption).foregroundStyle(.secondary)
+                Text("详细数据").font(.caption.weight(.medium))
             }
+            .tint(MonitorStyle.detail(scheme))
         }
-        .padding(10)
-        .background(
-            RoundedRectangle(cornerRadius: 10)
-                .fill(.background.secondary)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(entry.health >= .warning ? statusColor.opacity(0.5) : Color.gray.opacity(0.2),
-                              lineWidth: entry.health >= .warning ? 1.5 : 1)
-        )
+        .padding(11)
+        .background(RoundedRectangle(cornerRadius: 11).fill(MonitorStyle.surface(scheme)))
+        .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(
+            entry.health >= .warning ? statusColor.opacity(0.65) : MonitorStyle.outline(scheme)))
     }
 
-    private func meter(label: String, value: Double, display: String) -> some View {
+    private var statusColor: Color { entry.health.tint(in: scheme) }
+
+    private func meter(label: String, value: Double, display: String, tint: Color) -> some View {
         HStack(spacing: 8) {
-            Text(label).font(.caption2).foregroundStyle(.secondary).frame(width: 48, alignment: .leading)
-            ProgressView(value: min(value, 100), total: 100)
-                .tint(label.contains("备件") ? (value < 20 ? .red : .green) : (value >= 80 ? .orange : .green))
-            Text(display).font(.caption2.monospacedDigit()).frame(width: 110, alignment: .trailing)
+            Text(label).frame(width: 44, alignment: .leading)
+            UsageTrack(fraction: value / 100, tint: tint, height: 3)
+            Text(verbatim: display).monospacedDigit().frame(width: 100, alignment: .trailing)
         }
+        .font(.caption2).foregroundStyle(MonitorStyle.detail(scheme))
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder
     private var detail: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            if entry.hasNVMeDetail {
-                row("序列号", entry.serial.isEmpty ? "—" : entry.serial)
-                row("固件", entry.firmware.isEmpty ? "—" : entry.firmware)
-                row("累计读取", String(format: "%.2f TB", entry.readTB))
-                row("累计写入", String(format: "%.2f TB", entry.writtenTB))
+        VStack(alignment: .leading, spacing: 5) {
+            row("序列号", entry.serial.isEmpty ? "—" : entry.serial)
+            row("固件", entry.firmware.isEmpty ? "—" : entry.firmware)
+            if !entry.hasNVMeDetail { row("SMART 状态", smartStatusText) }
+            if entry.hasAnyDetail {
+                row("累计读取", entry.transferText(written: false))
+                row("累计写入", entry.transferText(written: true))
                 row("通电时间", entry.powerOnText)
                 row("通电次数", entry.powerCycles.map { "\($0) 次" } ?? "—")
                 row("异常断电", entry.unsafeShutdowns.map { "\($0) 次" } ?? "—")
+            }
+            if entry.hasNVMeDetail {
                 row("控制器繁忙", entry.busyText)
                 row("介质错误", entry.info.media_errors == 0 ? "0（正常）" : "\(entry.info.media_errors)")
                 row("错误日志条目", "\(entry.info.error_log_entries)")
                 row("主机读/写命令", "\(entry.info.host_read_cmds) / \(entry.info.host_write_cmds)")
                 row("临界警告位", entry.info.critical_warning == 0 ? "0x00（正常）" : "0x\(String(entry.info.critical_warning, radix: 16))")
             } else if entry.hasATADetail {
-                row("序列号", entry.serial.isEmpty ? "—" : entry.serial)
-                row("固件", entry.firmware.isEmpty ? "—" : entry.firmware)
-                row("SMART 结论", smartStatusText)
-                row("累计读取", entry.ataReadTB.map { String(format: "%.2f TB", $0) } ?? "—")
-                row("累计写入", entry.ataWrittenTB.map { String(format: "%.2f TB", $0) } ?? "—")
-                row("通电时间", entry.powerOnText)
-                row("通电次数", entry.powerCycles.map { "\($0) 次" } ?? "—")
-                row("异常断电", entry.unsafeShutdowns.map { "\($0) 次" } ?? "—")
                 row("重映射扇区", sectorCount(entry.info.ata_realloc_sectors))
                 row("待映射扇区", sectorCount(entry.info.ata_pending_sectors))
                 row("离线坏扇区", sectorCount(entry.info.ata_offline_unc))
                 row("UDMA CRC 错误", entry.info.ata_crc_errors.value.map(String.init) ?? "—")
             } else {
-                row("序列号", entry.serial.isEmpty ? "—" : entry.serial)
-                row("固件", entry.firmware.isEmpty ? "—" : entry.firmware)
-                row("SMART 状态", smartStatusText)
                 Text("未取得可识别的 SMART 明细")
                     .font(.caption2).foregroundStyle(.tertiary)
             }
@@ -404,18 +256,9 @@ struct DiskCard: View {
 
     private func row(_ k: String, _ v: String) -> some View {
         HStack {
-            Text(k).font(.caption2).foregroundStyle(.secondary)
+            Text(k).font(.caption).foregroundStyle(MonitorStyle.detail(scheme))
             Spacer()
-            Text(v).font(.caption2.monospacedDigit())
-        }
-    }
-
-    private var statusColor: Color {
-        switch entry.health {
-        case .ok: return .green
-        case .warning: return .yellow
-        case .critical: return .red
-        case .unknown: return .gray
+            Text(v).font(.caption.monospacedDigit()).multilineTextAlignment(.trailing)
         }
     }
 }

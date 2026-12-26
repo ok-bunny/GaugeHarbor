@@ -26,7 +26,11 @@ struct DiskHealthSummaryLine: Identifiable {
     let details: String
     var id: HealthLevel { level }
 
-    static func lines(for disks: [DiskEntry], isRefreshing: Bool) -> [Self] {
+    static func lines(for disks: [DiskEntry], isRefreshing: Bool, complete: Bool = true) -> [Self] {
+        if !complete {
+            return [Self(level: .unknown, title: "磁盘清单读取不完整",
+                         details: disks.isEmpty ? "请刷新重试" : "以下为上次完整读数，请刷新重试")]
+        }
         if disks.isEmpty {
             let title = isRefreshing ? "正在检测磁盘…" : "未发现物理磁盘"
             return [Self(level: .unknown, title: title, details: title)]
@@ -165,13 +169,27 @@ struct DiskEntry: Identifiable {
 
     // MARK: 展示用格式化
 
-    /// NVMe 数据单元 = 512,000 字节（十进制）
-    var readTB: Double { Double(info.data_units_read) * 512_000 / 1e12 }
-    var writtenTB: Double { Double(info.data_units_written) * 512_000 / 1e12 }
-
-    /// ATA LBA 扇区 = 512 字节
-    var ataReadTB: Double? { info.ata_lba_read.value.map { Double($0) * 512 / 1e12 } }
-    var ataWrittenTB: Double? { info.ata_lba_written.value.map { Double($0) * 512 / 1e12 } }
+    func transferText(written: Bool) -> String {
+        if hasNVMeDetail {
+            let raw = written ? info.data_units_written : info.data_units_read
+            return String(format: "%.2f TB", Double(raw) * 512_000 / 1e12)
+        }
+        guard let raw = (written ? info.ata_lba_written : info.ata_lba_read).value else { return "—" }
+        let name = model.uppercased()
+        // Intel DC S3500 产品规格 §5.4.1：F1h/F2h 每 65,536 个 512 字节扇区递增一次。
+        let bytesPerCount: Double
+        if name.range(of: #"^(?:INTEL )?SSDSC(?:2BB|1NB)[0-9]{3}[GHT]4[CERT]?$"#, options: .regularExpression) != nil ||
+            name.range(of: #"^(?:INTEL )?(?:SSD )?DC S3500(?: |$)"#, options: .regularExpression) != nil {
+            bytesPerCount = 32 * 1024 * 1024
+        } else if written && name.range(of: #"^SAMSUNG SSD (?:840(?: EVO| PRO)?|845DC (?:EVO|PRO)|860 PRO)(?: |$)"#,
+                                        options: .regularExpression) != nil {
+            // Samsung SSD SMART 应用说明：这些型号的属性 241 以 512 字节为单位。
+            bytesPerCount = 512
+        } else {
+            return "\(raw)（原始计数，单位未知）"
+        }
+        return String(format: "%.2f TB", Double(raw) * bytesPerCount / 1e12)
+    }
 
     var powerCycles: UInt64? { hasNVMeDetail ? info.power_cycles : info.ata_power_cycles.value }
     var unsafeShutdowns: UInt64? { hasNVMeDetail ? info.unsafe_shutdowns : info.ata_unsafe_shutdowns.value }
@@ -204,20 +222,24 @@ func fixedStr<A>(_ tuple: A) -> String {
 // MARK: - 探测
 
 enum DiskProbe {
-    static func run() -> [DiskEntry] {
-        var raw = [dh_disk_info_t](repeating: dh_disk_info_t(), count: Int(DH_MAX_DISKS))
-        let n = dh_probe_disks(&raw, Int32(DH_MAX_DISKS))
-        guard n > 0 else { return [] }
+    static func run() -> [DiskEntry]? {
+        var disks: [DiskEntry] = []
+        let complete = withUnsafeMutablePointer(to: &disks) { destination in
+            dh_enumerate_disks({ disk, context in
+                guard let disk, let context else { return }
+                context.assumingMemoryBound(to: [DiskEntry].self).pointee.append(DiskEntry(info: disk.pointee))
+            }, destination)
+        }
+        guard complete != 0, Set(disks.map(\.bsd)).count == disks.count else { return nil }
 
         // 排序：内置盘 → 雷雳/PCIe NVMe → USB 机械盘最后；同级按 BSD 名
         func rank(_ e: DiskEntry) -> Int {
             if e.info.is_internal == 1 { return 0 }
             return e.hasNVMeDetail ? 1 : 2
         }
-        return raw.prefix(Int(n)).map(DiskEntry.init)
-            .sorted {
-                if rank($0) != rank($1) { return rank($0) < rank($1) }
-                return $0.bsd < $1.bsd
-            }
+        return disks.sorted {
+            if rank($0) != rank($1) { return rank($0) < rank($1) }
+            return $0.bsd < $1.bsd
+        }
     }
 }

@@ -24,6 +24,30 @@ struct MemoryUsage {
 }
 
 enum SystemProbe {
+    /// 与 macOS 的 uptime 一样，根据内核维护的启动时间计算，包含休眠。
+    static func uptimeSeconds() -> Int? {
+        func bootTime() -> timeval? {
+            var boot = timeval()
+            var size = MemoryLayout.size(ofValue: boot)
+            guard sysctlbyname("kern.boottime", &boot, &size, nil, 0) == 0,
+                  size == MemoryLayout.size(ofValue: boot), boot.tv_sec > 0 else { return nil }
+            return boot
+        }
+
+        guard var boot = bootTime() else { return nil }
+        for _ in 0..<2 {
+            var now = timeval()
+            guard gettimeofday(&now, nil) == 0, let latest = bootTime() else { return nil }
+            // 改系统时间时内核也会平移启动时间，避免把改时前后的值配成一对。
+            if latest.tv_sec == boot.tv_sec && latest.tv_usec == boot.tv_usec {
+                let seconds = now.tv_sec - boot.tv_sec - (now.tv_usec < boot.tv_usec ? 1 : 0)
+                return seconds >= 0 ? seconds : nil
+            }
+            boot = latest
+        }
+        return nil
+    }
+
     static func cpuTicks() -> CPUTicks? {
         let host = mach_host_self()
         defer { mach_port_deallocate(mach_task_self_, host) }

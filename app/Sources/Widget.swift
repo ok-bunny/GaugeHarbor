@@ -21,15 +21,14 @@ private struct WidgetButton: View {
     let action: () -> Void
 
     var body: some View {
-        let color: Color = highlighted ? (scheme == .dark ? ResourceMeterColors.darkFill : .accentColor)
-                                       : (scheme == .dark ? ResourceMeterColors.darkDetail : ResourceMeterColors.lightDetail)
+        let color = highlighted ? MonitorStyle.accent(scheme) : MonitorStyle.detail(scheme)
         Image(systemName: symbol)
-            .font(.system(size: 13, weight: .medium))
+            .font(.system(size: 11, weight: .semibold))
             .foregroundStyle(color)
             .rotationEffect(.degrees(angle))
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.26), value: angle)
             .accessibilityHidden(true)
-            .frame(width: 22, height: 20)
+            .frame(width: 22, height: 22)
             .overlay { WidgetButtonTarget(label: label, action: action) }
     }
 }
@@ -66,7 +65,8 @@ final class DesktopWidgetController: NSObject {
     static let shared = DesktopWidgetController()
     private var panel: NSPanel?
     private var hosted = false
-    private var pendingSize: CGSize?
+    private var naturalSize: CGSize?
+    private var resizeScheduled = false
     private let backdrop = WidgetBackdrop()
     private var backdropObservation: AnyCancellable?
     private var wallpaperTimer: Timer?
@@ -81,7 +81,7 @@ final class DesktopWidgetController: NSObject {
                 }.environmentObject(store))
                 host.sizingOptions = []
                 host.safeAreaRegions = []
-                p.contentView = WidgetGlassSurface(frame: p.contentView?.bounds ?? .zero, content: host)
+                p.contentView = MonitorGlassSurface(frame: p.contentView?.bounds ?? .zero, placement: .widget, content: host)
                 hosted = true
             }
             setAlwaysOnTop(store.widgetAlwaysOnTop)
@@ -104,19 +104,28 @@ final class DesktopWidgetController: NSObject {
     }
 
     private func requestPanelSize(_ size: CGSize) {
-        let alreadyScheduled = pendingSize != nil
-        pendingSize = size
-        guard !alreadyScheduled else { return }
-        // 等当前布局完成后再调整窗口，合并同一帧里多次测量的结果。
+        naturalSize = size
+        guard !resizeScheduled else { return }
+        resizeScheduled = true
         DispatchQueue.main.async { [weak self] in
-            guard let self, let size = self.pendingSize, let panel = self.panel else { return }
-            self.pendingSize = nil
-            let frameSize = panel.frameRect(forContentRect: NSRect(origin: .zero, size: size)).size
-            let frame = panel.frame
-            guard frame.size != frameSize else { return }
-            panel.setFrame(NSRect(x: frame.minX, y: frame.maxY - frameSize.height,
-                                  width: frameSize.width, height: frameSize.height), display: false)
+            guard let self else { return }
+            self.resizeScheduled = false
+            guard let size = self.naturalSize, let panel = self.panel else { return }
+            let old = panel.frame
+            let ideal = panel.frameRect(forContentRect: NSRect(origin: .zero, size: size)).size
+            var frame = NSRect(x: old.minX, y: old.maxY - ideal.height, width: ideal.width, height: ideal.height)
+            if let bounds = (panel.screen ?? NSScreen.main)?.visibleFrame {
+                frame.size.height = min(ideal.height, bounds.height)
+                frame.origin.y = max(bounds.minY, min(old.maxY, bounds.maxY) - frame.height)
+                frame.origin.x = max(bounds.minX, min(old.minX, bounds.maxX - frame.width))
+            }
+            if old != frame { panel.setFrame(frame, display: false) }
         }
+    }
+
+    @objc private func screenChanged(_ notification: Notification) {
+        if let naturalSize { requestPanelSize(naturalSize) }
+        refreshBackdrop(notification)
     }
 
     func setAlwaysOnTop(_ on: Bool) {
@@ -132,7 +141,7 @@ final class DesktopWidgetController: NSObject {
         let p = NSPanel(contentRect: NSRect(x: 200, y: 400, width: 254, height: 300),
                         styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel],
                         backing: .buffered, defer: false)
-        p.title = "磁盘健康"
+        p.title = "GaugeHarbor"
         p.titleVisibility = .hidden
         p.titlebarAppearsTransparent = true
         p.isMovableByWindowBackground = true   // 双保险：AppKit 原生背景拖动
@@ -150,9 +159,10 @@ final class DesktopWidgetController: NSObject {
         backdropObservation = backdrop.$prefersDark.removeDuplicates().sink { [weak p] darkWallpaper in
             p?.appearance = darkWallpaper ? NSAppearance(named: .darkAqua) : nil
         }
-        for name in [NSWindow.didMoveNotification, NSWindow.didChangeScreenNotification] {
-            NotificationCenter.default.addObserver(self, selector: #selector(refreshBackdrop(_:)), name: name, object: p)
-        }
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(refreshBackdrop(_:)), name: NSWindow.didMoveNotification, object: p)
+        center.addObserver(self, selector: #selector(screenChanged(_:)), name: NSWindow.didChangeScreenNotification, object: p)
+        center.addObserver(self, selector: #selector(screenChanged(_:)), name: NSApplication.didChangeScreenParametersNotification, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(refreshBackdrop(_:)),
                                                           name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
     }
@@ -160,36 +170,81 @@ final class DesktopWidgetController: NSObject {
 
 // MARK: - 小组件内容
 
+private struct WidgetContentHeight: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value += nextValue() }
+}
+
+private struct HeightMeasurement: View {
+    var body: some View {
+        GeometryReader { proxy in
+            Color.clear.preference(key: WidgetContentHeight.self, value: proxy.size.height)
+        }
+        .allowsHitTesting(false)
+    }
+}
+
 struct WidgetView: View {
     @EnvironmentObject var store: DiskStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
     @AppStorage("dh_widgetCollapsed") private var collapsed = false
+    private let padding: CGFloat = 12
+    private let spacing: CGFloat = 8
     var onSizeChange: (CGSize) -> Void = { _ in }
 
     private var toggleAnimation: Animation? { reduceMotion ? nil : .easeInOut(duration: 0.30) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 4) {
-                DiskHealthHeader(disks: store.disks, isRefreshing: store.isRefreshing, compact: true)
+        VStack(alignment: .leading, spacing: spacing) {
+            header.fixedSize(horizontal: false, vertical: true)
+                .background(HeightMeasurement())
+            ScrollView(.vertical) {
+                readings
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .background(HeightMeasurement())
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .padding(padding)
+        .foregroundStyle(MonitorStyle.ink(scheme))
+        .help("拖动移动")
+        .onPreferenceChange(WidgetContentHeight.self) { height in
+            guard height > 0 else { return }
+            onSizeChange(CGSize(width: 230, height: ceil(height + spacing + 2 * padding)))
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 5) {
+            DiskHealthHeader(disks: store.disks, isRefreshing: store.isRefreshing, complete: store.diskScanComplete, compact: true)
+            HStack(spacing: 0) {
                 WidgetButton(symbol: store.widgetAlwaysOnTop ? "pin.fill" : "pin",
                              label: store.widgetAlwaysOnTop ? "取消小组件置顶" : "将小组件置顶",
                              highlighted: store.widgetAlwaysOnTop, angle: store.widgetAlwaysOnTop ? 0 : -20) {
                     store.setWidgetAlwaysOnTop(!store.widgetAlwaysOnTop)
                 }
+                Rectangle().fill(MonitorStyle.outline(scheme)).frame(width: 1, height: 10)
+                    .accessibilityHidden(true)
                 WidgetButton(symbol: "chevron.up",
                              label: collapsed ? "展开小组件" : "收拢小组件", angle: collapsed ? 180 : 0) {
                     collapsed.toggle()
                 }
             }
+            .background(Capsule().fill(MonitorStyle.detail(scheme).opacity(0.09)))
+            .overlay(Capsule().strokeBorder(MonitorStyle.outline(scheme)).allowsHitTesting(false))
+        }
+    }
+
+    private var readings: some View {
+        VStack(alignment: .leading, spacing: spacing) {
             Divider()
             ResourceSampleHeader(monitor: store.resources)
                 .font(.system(size: 10))
             WidgetModesLayout(compactness: collapsed ? 1 : 0) {
                 VStack(alignment: .leading, spacing: 7) {
                     ResourceUsageView(monitor: store.resources, compact: true)
-                    Divider()
                     diskDetails
                 }
                 .opacity(collapsed ? 0 : 1)
@@ -202,88 +257,71 @@ struct WidgetView: View {
             }
             .clipped()
             .animation(toggleAnimation, value: collapsed)
+            Divider()
+            SystemUptimeView().font(.system(size: 10))
         }
-        .padding(12)
-        .frame(width: 230)
-        .fixedSize(horizontal: false, vertical: true)
-        .foregroundStyle(scheme == .dark ? ResourceMeterColors.darkPrimary : Color.primary)
-        .help("拖动移动")
-        .onGeometryChange(for: CGSize.self) { proxy in
-            CGSize(width: ceil(proxy.size.width), height: ceil(proxy.size.height))
-        } action: { size in
-            onSizeChange(size)
-        }
-        // 动画中的内容可暂时高于当前窗口；始终从左上角向下揭开。
-        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
-        .clipped()
     }
 
     @ViewBuilder
     private var diskDetails: some View {
-        ForEach(store.disks) { disk in
-            HStack(spacing: 6) {
-                Circle().fill(color(for: disk.health)).frame(width: 6, height: 6)
-                Text(disk.displayName)
-                    .font(.system(size: 10))
-                    .lineLimit(1).truncationMode(.middle)
-                Spacer()
-                if let tempC = disk.tempC {
-                    Text("\(tempC)°C")
-                        .font(.system(size: 10).monospacedDigit())
-                        .foregroundStyle(tempC >= 70 ? .red : (tempC >= 60 ? .orange : .primary))
-                }
-            }
-        }
         Divider()
-        // 存储使用量：按存储单元（RAID 集 / 独立卷），不按物理盘
-        ForEach(store.volumes) { unit in
-            VStack(spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(unit.name)
-                        .font(.system(size: 10))
-                        .lineLimit(1).truncationMode(.middle)
-                    Text(unit.isInternal ? "内置" : "")
-                        .font(.system(size: 8))
-                        .foregroundStyle(scheme == .dark ? ResourceMeterColors.darkDetail : ResourceMeterColors.lightDetail)
-                    Spacer()
-                    Text("\(Int(unit.fraction * 100))%")
-                        .font(.system(size: 10).monospacedDigit().weight(.semibold))
-                        .foregroundStyle(unit.fraction >= 0.95 ? .red :
-                                         (unit.fraction >= 0.8 ? .orange : .primary))
-                }
-                HStack(spacing: 4) {
-                    let fill: Color = unit.fraction >= 0.95 ? .red : (unit.fraction >= 0.8 ? .orange :
-                        (scheme == .dark ? ResourceMeterColors.darkFill : .accentColor))
-                    if scheme == .dark {
-                        DarkResourceMeterBar(fraction: unit.fraction, fill: fill).frame(height: 12)
-                    } else {
-                        ProgressView(value: unit.fraction).tint(fill)
-                    }
-                    Text("\(unit.usedText) / \(unit.totalText)")
-                        .font(.system(size: 8).monospacedDigit())
-                        .foregroundStyle(scheme == .dark ? ResourceMeterColors.darkDetail : ResourceMeterColors.lightDetail)
-                        .fixedSize()
-                }
-            }
-        }
-        Divider()
-        HStack {
-            Text(store.lastRefresh.map { "磁盘更新 " + $0.formatted(date: .omitted, time: .shortened) } ?? "磁盘未更新")
+        HStack(spacing: 4) {
+            SectionHeading(title: "物理磁盘", symbol: "externaldrive")
             Spacer()
             if store.isRefreshing {
                 Text("刷新中…")
+            } else if let time = store.lastRefresh {
+                Text("更新 " + time.formatted(date: .omitted, time: .shortened)).monospacedDigit()
             }
         }
-        .font(.system(size: 9))
-        .foregroundStyle(scheme == .dark ? ResourceMeterColors.darkDetail : ResourceMeterColors.lightDetail)
-    }
+        .font(.system(size: 10))
+        .foregroundStyle(MonitorStyle.detail(scheme))
 
-    private func color(for level: HealthLevel) -> Color {
-        switch level {
-        case .ok: return .green
-        case .warning: return .yellow
-        case .critical: return .red
-        case .unknown: return .gray
+        VStack(alignment: .leading, spacing: 5) {
+            ForEach(store.disks) { disk in
+                HStack(spacing: 5) {
+                    Image(systemName: disk.health.symbol).font(.system(size: 9))
+                        .foregroundStyle(disk.health.tint(in: scheme)).accessibilityHidden(true)
+                    Text(disk.displayName.isEmpty ? "未命名磁盘" : disk.displayName)
+                        .lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 3)
+                    if let temp = disk.tempC {
+                        Text("\(temp)°C")
+                            .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
+                            .foregroundStyle(temp >= 70 ? Color.red : (temp >= 60 ? .orange : MonitorStyle.ink(scheme)))
+                    }
+                }
+                .font(.system(size: 10))
+                .help([disk.bsd, disk.displayName, disk.health.label].filter { !$0.isEmpty }.joined(separator: " · "))
+                .accessibilityElement(children: .combine)
+                .accessibilityValue(Text(verbatim: disk.health.label))
+            }
+        }
+
+        if !store.volumes.isEmpty {
+            Divider()
+            SectionHeading(title: "存储卷", symbol: "square.stack.3d.up")
+                .font(.system(size: 10)).foregroundStyle(MonitorStyle.detail(scheme))
+            ForEach(store.volumes) { unit in
+                let status = unit.fraction.map { $0 >= 0.95 ? HealthLevel.critical : ($0 >= 0.8 ? .warning : .ok) } ?? .unknown
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 4) {
+                        Text(unit.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                        if unit.isInternal {
+                            Text("内置").font(.system(size: 9)).foregroundStyle(MonitorStyle.detail(scheme))
+                        }
+                        Spacer(minLength: 2)
+                        Text(unit.fraction?.formatted(.percent.precision(.fractionLength(0)).rounded(rule: .down)) ?? "—")
+                            .fontWeight(.semibold).monospacedDigit()
+                            .foregroundStyle(status == .ok ? MonitorStyle.ink(scheme) : status.tint(in: scheme))
+                    }
+                    .font(.system(size: 10))
+                    UsageTrack(fraction: unit.fraction, tint: status.tint(in: scheme))
+                    Text(verbatim: unit.fraction == nil ? "用量暂不可用" : "\(unit.usedText) / \(unit.totalText)")
+                        .font(.system(size: 9).monospacedDigit()).foregroundStyle(MonitorStyle.detail(scheme))
+                }
+                .accessibilityElement(children: .combine)
+            }
         }
     }
 }
