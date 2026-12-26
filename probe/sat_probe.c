@@ -1,5 +1,7 @@
 // sat_probe.c — 通过 SCSITaskUserClient + SAT ATA PASS-THROUGH(16) 读取 USB 桥接 SATA 盘的 SMART
 // 通常需要 root 权限（SCSI 任务透传在 macOS 上默认拒绝非特权进程）
+#include "ata_report.h"
+#include "probe_media.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -48,6 +50,8 @@ static int sat_read16(SCSITaskDeviceInterface **dev, UInt8 command, UInt8 featur
     } else if (status == kSCSITaskStatus_CHECK_CONDITION) {
         fprintf(stderr, "  CHECK_CONDITION: key=%u ASC=0x%02x ASCQ=0x%02x\n",
                 sense.SENSE_KEY & 0x0F, sense.ADDITIONAL_SENSE_CODE, sense.ADDITIONAL_SENSE_CODE_QUALIFIER);
+    } else if (status != kSCSITaskStatus_GOOD) {
+        fprintf(stderr, "  SCSI 状态 0x%x\n", status);
     } else if (realized < 512) {
         fprintf(stderr, "  传输不完整: %llu 字节\n", (unsigned long long)realized);
     } else {
@@ -65,40 +69,10 @@ static void word_swap_str(unsigned char *s, int words) {
     }
 }
 
-static const char *attr_name(unsigned id) {
-    switch (id) {
-    case 1: return "Raw 读取错误率";
-    case 3: return "主轴起旋时间";
-    case 4: return "启停次数";
-    case 5: return "重映射扇区数";
-    case 7: return "寻道错误率";
-    case 9: return "通电小时数";
-    case 10: return "主轴重试次数";
-    case 11: return "校准重试次数";
-    case 12: return "通电周期数";
-    case 170: return "保留块磨损";
-    case 173: return "磨损均衡次数";
-    case 174: return "意外断电次数";
-    case 175: return "断电保护失败";
-    case 187: return "无法纠正的错误";
-    case 190: return "气流温度";
-    case 194: return "温度";
-    case 196: return "重映射事件数";
-    case 197: return "当前待映射扇区";
-    case 198: return "离线无法纠正扇区";
-    case 199: return "UDMA CRC 错误";
-    case 200: return "多区错误率";
-    case 240: return "磁头飞行时间";
-    case 241: return "LBA 写入总量";
-    case 242: return "LBA 读取总量";
-    default: return NULL;
-    }
-}
-
 static void report_disk(SCSITaskDeviceInterface **dev, const char *bsd) {
     printf("\n===== %s =====\n", bsd);
 
-    static unsigned char buf[512];
+    unsigned char buf[512] = {0};
 
     // IDENTIFY DEVICE
     if (sat_read16(dev, 0xEC, 0, 0, 0, 0, buf) == 0) {
@@ -113,55 +87,10 @@ static void report_disk(SCSITaskDeviceInterface **dev, const char *bsd) {
 
     // SMART READ DATA
     if (sat_read16(dev, 0xB0, 0xD0, 0, 0x4F, 0xC2, buf) == 0) {
-        int overall = buf[362];  // Off-line data collection status 里的整体结论位不在此；先打印属性
-        (void)overall;
-        printf("  --- SMART 属性表 ---\n");
-        printf("  %-4s %-22s %6s %6s %14s\n", "ID", "名称", "值", "最差", "原始值");
-        int tempC = -1;
-        unsigned long long pending = 0, offline_unc = 0, realloc = 0;
-        for (int i = 0; i < 30; i++) {
-            unsigned char *a = buf + 2 + 12 * i;
-            unsigned id = a[0];
-            if (id == 0) continue;
-            unsigned value = a[3], worst = a[4];
-            unsigned long long raw = 0;
-            for (int b = 5; b >= 0; b--) raw = (raw << 8) | a[5 + b];
-            const char *n = attr_name(id);
-            printf("  %-4u %-22s %6u %6u %14llu\n", id, n ? n : "-", value, worst, raw);
-            if (id == 194 || (id == 190 && tempC < 0)) tempC = (int)(raw & 0xFF);
-            if (id == 197) pending = raw;
-            if (id == 198) offline_unc = raw;
-            if (id == 5) realloc = raw;
-        }
-        if (tempC >= 0) printf("  温度: %d °C\n", tempC);
-        printf("  --- 判定 ---\n");
-        if (pending > 0 || offline_unc > 0)
-            printf("  危险：存在待映射/无法纠正扇区（197=%llu, 198=%llu）\n", pending, offline_unc);
-        else if (realloc > 0)
-            printf("  警告：已有重映射扇区（5=%llu）\n", realloc);
-        else
-            printf("  健康：关键属性（5/197/198）均无异常计数\n");
+        report_attributes(buf, NULL, ATA_UNKNOWN);
     } else {
         printf("  SMART READ DATA 失败\n");
     }
-}
-
-// 在服务子树里找 BSD Name（PDT00 → BlockStorageServices → Driver → Media）
-static void find_bsd(io_object_t svc, char *out, size_t cap) {
-    out[0] = 0;
-    io_iterator_t it = 0;
-    if (IORegistryEntryCreateIterator(svc, kIOServicePlane, kIORegistryIterateRecursively, &it) != KERN_SUCCESS)
-        return;
-    io_object_t e;
-    while (!out[0] && (e = IOIteratorNext(it)) != 0) {
-        CFStringRef bn = IORegistryEntryCreateCFProperty(e, CFSTR("BSD Name"), kCFAllocatorDefault, 0);
-        if (bn) {
-            if (!CFStringGetCString(bn, out, (CFIndex)cap, kCFStringEncodingUTF8)) out[0] = 0;
-            CFRelease(bn);
-        }
-        IOObjectRelease(e);
-    }
-    IOObjectRelease(it);
 }
 
 // 从整盘 IOMedia 沿父链向上找 IOSCSIPeripheralDeviceType00（SCSI 任务接口挂在那里）
@@ -181,17 +110,6 @@ static io_object_t find_pdt0(io_object_t media) {
     return 0;
 }
 
-static int is_whole_media(io_object_t m) {
-    CFTypeRef whole = IORegistryEntryCreateCFProperty(m, CFSTR("Whole"), kCFAllocatorDefault, 0);
-    if (!whole) return 0;
-    int w = (CFGetTypeID(whole) == CFBooleanGetTypeID() && CFBooleanGetValue((CFBooleanRef)whole));
-    CFRelease(whole);
-    if (!w) return 0;
-    CFTypeRef uuid = IORegistryEntryCreateCFProperty(m, CFSTR("UUID"), kCFAllocatorDefault, 0);
-    if (uuid) { CFRelease(uuid); return 0; }  // 分区/合成卷
-    return 1;
-}
-
 int main(void) {
     io_iterator_t iter = 0;
     kern_return_t kr = IOServiceGetMatchingServices(kIOMainPortDefault,
@@ -202,15 +120,12 @@ int main(void) {
     io_object_t media;
     int n = 0;
     while ((media = IOIteratorNext(iter)) != 0) {
-        if (!is_whole_media(media)) { IOObjectRelease(media); continue; }
+        char bsd[32] = "";
+        if (!whole_media_bsd(media, bsd, sizeof(bsd))) { IOObjectRelease(media); continue; }
 
         io_object_t svc = find_pdt0(media);
         IOObjectRelease(media);
         if (!svc) continue;
-
-        char bsd[32] = "";
-        find_bsd(svc, bsd, sizeof(bsd));
-        if (!bsd[0]) strlcpy(bsd, "disk?", 8);
 
         IOCFPlugInInterface **plugin = NULL;
         SInt32 score = 0;
