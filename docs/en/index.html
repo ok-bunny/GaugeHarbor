@@ -4,28 +4,28 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101d23">
-  <meta name="description" content="GaugeHarbor is a read-only Apple silicon Mac menu bar app for drive health, CPU, memory, swap, and network download and upload rates.">
+  <meta name="description" content="GaugeHarbor is a read-only Apple silicon Mac menu bar app for drive health, CPU, memory, swap, uptime, and network download and upload rates.">
   <title>GaugeHarbor · Mac menu bar system monitor</title>
   <link rel="alternate" hreflang="zh-CN" href="../">
   <link rel="alternate" hreflang="en" href="./">
-  <link rel="icon" type="image/png" href="../assets/gaugeharbor.png">
-  <link rel="stylesheet" href="../site.css">
+  <link rel="icon" type="image/png" href="../assets/gaugeharbor.png?v=1.1.4">
+  <link rel="stylesheet" href="../site.css?v=1.1.4">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="top"><div class="navbar wrap">
-  <a class="brand" href="./"><img class="mark" src="../assets/gaugeharbor.png" width="36" height="36" alt="">GaugeHarbor</a>
+  <a class="brand" href="./"><img class="mark" src="../assets/gaugeharbor.png?v=1.1.4" width="36" height="36" alt="">GaugeHarbor</a>
   <nav class="navlinks" aria-label="Main navigation"><a href="#features">Features</a><a href="#download">Download</a></nav>
   <nav class="langs" aria-label="Page language"><a href="../" lang="zh-CN" hreflang="zh-CN">中文</a> <a href="./" lang="en" hreflang="en" aria-current="page">English</a></nav>
 </div></header>
 <main id="main" tabindex="-1">
   <section class="hero wrap" aria-labelledby="title">
     <div>
-      <p class="meta">GaugeHarbor 1.1.0</p>
+      <p class="meta">GaugeHarbor 1.1.4</p>
       <h1 id="title">Mac menu bar<span>system monitor</span></h1>
-      <p class="lede">Check drive health, CPU, memory and swap in the menu bar. The desktop widget also shows current download and upload speeds, even in its compact view.</p>
-      <div class="actions"><a class="button" href="https://github.com/ok-bunny/GaugeHarbor/releases/download/v1.1.0/GaugeHarbor-1.1.0-macOS-arm64.zip">Download for Mac</a><a class="button secondary" href="https://github.com/ok-bunny/GaugeHarbor">View source</a></div>
-      <p class="requirement">macOS 14 or later · Apple Silicon</p>
+      <p class="lede">Track drive health, CPU, memory and swap on your Mac. The desktop widget keeps uptime and live network speeds in view, even when collapsed.</p>
+      <div class="actions"><a class="button" href="https://github.com/ok-bunny/GaugeHarbor/releases/download/v1.1.4/GaugeHarbor-1.1.4-macOS-arm64.zip">Download for Mac</a><a class="button secondary" href="https://github.com/ok-bunny/GaugeHarbor/tree/v1.1.4">View source</a></div>
+      <p class="requirement">macOS 14+ · Apple silicon · Simplified Chinese interface</p>
     </div>
     <figure class="preview" aria-label="Desktop widget illustration">
       <figcaption>
@@ -36,33 +36,55 @@
         </fieldset>
       </figcaption>
       <div class="stage"><div class="mock">
-        <div class="mockhead"><i class="dot" aria-hidden="true"></i>1 healthy drive</div>
-        <div class="sampleline"><b>System resources</b><span>Sampled 10:24</span></div>
-        <div class="rings"><div><div class="dial" style="--value:18"><b>18%</b></div><strong>CPU</strong></div><div><div class="dial" style="--value:38"><b>38%</b></div><strong>Memory</strong><small>6 GB / 16 GB</small></div><div><div class="dial" style="--value:25"><b>25%</b></div><strong>Swap</strong><small>256 MB / 1 GB</small></div></div>
-        <div class="expanded"><div class="bar"><p><span>CPU</span><b>18%</b></p><span aria-hidden="true" class="track" style="--value:18"></span></div><div class="bar"><p><span>Memory</span><b>38%</b></p><span aria-hidden="true" class="track" style="--value:38"></span></div><div class="bar"><p><span>Swap</span><b>25%</b></p><span aria-hidden="true" class="track" style="--value:25"></span></div></div>
+        <div class="mockhead"><i class="dot" aria-hidden="true">✓</i>All 3 drives healthy</div>
+        <div class="sampleline"><b>System resources</b><span>Sampled 10:24:16</span></div>
+        <div class="rings">
+          <div><div class="dial" style="--value:25"><b>25%</b></div><strong>CPU</strong><small>8 cores</small></div>
+          <div><div class="dial" style="--value:62.5"><b>62%</b></div><strong>Memory</strong><small>10 GB / 16 GB</small></div>
+          <div><div class="dial" style="--value:37.5"><b>37.5%</b></div><strong>Swap</strong><small>768 MB / 2 GB</small></div>
+        </div>
+        <div class="expanded">
+          <div class="bar"><p><span>CPU</span><small>8 cores</small><b>25%</b></p><span aria-hidden="true" class="track" style="--value:25"></span></div>
+          <div class="bar"><p><span>Memory</span><small>10 GB / 16 GB</small><b>62%</b></p><span aria-hidden="true" class="track" style="--value:62.5"></span></div>
+          <div class="bar"><p><span>Swap</span><small>768 MB / 2 GB</small><b>37.5%</b></p><span aria-hidden="true" class="track" style="--value:37.5"></span></div>
+        </div>
         <dl class="network-rates" aria-label="Network rates">
-          <div><dt>↓ Download</dt><dd>3.2 MB/s</dd></div>
-          <div><dt>↑ Upload</dt><dd>840 KB/s</dd></div>
+          <div><dt>Download</dt><dd>3.2 MB/s</dd></div>
+          <div><dt>Upload</dt><dd>840 KB/s</dd></div>
         </dl>
-        <div class="drive"><span>Example SSD</span><b>34°C</b></div>
+        <div class="drive">
+          <b>Physical drives</b>
+          <p><span>Example SSD</span><b>34°C</b></p>
+          <p><span>Studio</span><b>39°C</b></p>
+          <p><span>Archive</span><b>32°C</b></p>
+        </div>
+        <div class="uptime"><span>Uptime</span><b>2d 4h 18m</b></div>
       </div></div>
     </figure>
   </section>
   <section class="info" id="features" aria-labelledby="features-title"><div class="info-grid wrap">
     <div><h2 id="features-title">What your drive reports</h2>
-      <p class="description">GaugeHarbor reads SMART data through macOS interfaces. Open a drive card to inspect the measurements your device exposes.</p>
-      <dl class="specs"><div><dt>NVMe</dt><dd>Controller data such as temperature, available spare, estimated endurance used and media errors.</dd></div><div><dt>ATA / SATA</dt><dd>The drive’s reported SMART status and available counts for reallocated or pending sectors.</dd></div><div><dt>Unknown</dt><dd>Some USB enclosures do not pass SMART data through. GaugeHarbor marks the drive as unknown when it has too little information to assess it.</dd></div></dl>
+      <p class="description">GaugeHarbor checks each physical drive, even on systems with more than 16 drives. It flags incomplete scans and excludes mounted disk images from the drive count.</p>
+      <dl class="specs">
+        <div><dt>NVMe</dt><dd>Controller data such as temperature, available spare, estimated endurance used and media errors.</dd></div>
+        <div><dt>ATA / SATA</dt><dd>SMART status, reallocated and pending sectors. If the unit of a read or write counter is unknown, the app shows its raw value.</dd></div>
+        <div><dt>Unknown</dt><dd>Some USB enclosures do not pass SMART data through. GaugeHarbor marks the drive as unknown when it has too little information to assess it.</dd></div>
+        <div><dt>APFS</dt><dd>Volumes share the capacity of their container. GaugeHarbor uses container totals so a single volume’s quota does not trigger a false low-space warning.</dd></div>
+      </dl>
     </div>
     <div class="cadence"><h2>Two independent refresh controls</h2>
-      <article><h3>Drives and volumes</h3><p>Read once at startup, then refresh manually or choose an interval of 10 seconds, 30 seconds, 1 minute, 5 minutes or 1 hour.</p></article>
+      <article><h3>Drives and volumes</h3><p>Read once at startup, then refresh manually or choose an interval of 10 seconds, 30 seconds, 1 minute, 5 minutes or 1 hour. Expand the desktop widget to see drive temperatures and storage usage. Long lists scroll within the screen.</p></article>
       <article><h3>System resources and network</h3><p>Sample CPU, memory, swap and network traffic manually or every 2 seconds. Download and upload rates sum the bytes transferred per second across active physical Wi-Fi and Ethernet interfaces.</p></article>
+      <article><h3>Local data</h3><p>Readings stay on your Mac. Optional dashboard export saves the latest readings, volume names and drive models to a local file. Export is off by default.</p></article>
     </div>
   </div></section>
   <section class="get wrap" id="download" aria-labelledby="download-title">
-    <div><h2 id="download-title">Get GaugeHarbor 1.1.0</h2><p>GaugeHarbor was previously called DiskHealth. Quit the previous version, unzip the download and open GaugeHarbor.app to keep your refresh and widget settings. The app uses a local ad-hoc signature and has not been notarized by Apple.</p></div>
-    <div class="actions"><a class="button" href="https://github.com/ok-bunny/GaugeHarbor/releases/download/v1.1.0/GaugeHarbor-1.1.0-macOS-arm64.zip">Download arm64 ZIP</a></div>
+    <div><h2 id="download-title">Get GaugeHarbor 1.1.4</h2><p>GaugeHarbor was previously called DiskHealth. Quit the previous version, unzip the download and open GaugeHarbor.app to keep your refresh and widget settings. The app uses a local ad-hoc signature and has not been notarized by Apple.</p>
+      <p class="release-links"><a href="https://github.com/ok-bunny/GaugeHarbor/releases/tag/v1.1.4">Release notes</a> · <a href="https://github.com/ok-bunny/GaugeHarbor/releases/download/v1.1.4/SHA256SUMS.txt">SHA-256 checksums</a></p>
+    </div>
+    <div class="actions"><a class="button" href="https://github.com/ok-bunny/GaugeHarbor/releases/download/v1.1.4/GaugeHarbor-1.1.4-macOS-arm64.zip">Download arm64 ZIP</a></div>
   </section>
 </main>
-<footer><div class="wrap"><span>GaugeHarbor</span><a href="https://github.com/ok-bunny/GaugeHarbor/blob/HEAD/LICENSE">GPL-3.0-only · License</a></div></footer>
+<footer><div class="wrap"><span>GaugeHarbor</span><a href="https://github.com/ok-bunny/GaugeHarbor/blob/v1.1.4/LICENSE">GPL-3.0-only · License</a></div></footer>
 </body>
 </html>
