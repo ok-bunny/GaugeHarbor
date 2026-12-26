@@ -4,15 +4,15 @@
 
 GaugeHarbor（仪表港，原名 DiskHealth）是一款只读的 macOS 菜单栏监控工具，适用于搭载 **Apple 芯片、运行 macOS 14 或更高版本**的 Mac。点按菜单栏图标，可查看磁盘健康、CPU、内存、交换空间、开机时长和当前下载、上传速率，也能打开常驻桌面的小组件。应用界面为简体中文。
 
-## 1.1.4 更新
+## 1.1.5 更新
 
-物理磁盘数量超过 16 块时，应用会继续逐盘检测。扫描不完整时会显示提示。APFS 用量直接取自容器，单个卷的配额不会再导致整个容器被误报为即将满盘。新版桌面小组件增加了开机时长，展开时会适应屏幕边界，磁盘列表过长时可以滚动查看。
+「小组件」按钮与右侧的三点菜单已垂直居中对齐。小组件显示时，按钮采用淡蓝色底和实心图标。1.1.5 已移除面板数据导出功能。若你曾在旧版开启导出，想一并清除上次保存的数据，可在升级前先关闭该选项。
 
 ## 下载安装
 
-1. 下载 [GaugeHarbor 1.1.4 macOS arm64 压缩包](https://github.com/ok-bunny/GaugeHarbor/releases/download/v1.1.4/GaugeHarbor-1.1.4-macOS-arm64.zip)。[发行说明](https://github.com/ok-bunny/GaugeHarbor/releases/tag/v1.1.4) · [SHA-256 校验值](https://github.com/ok-bunny/GaugeHarbor/releases/download/v1.1.4/SHA256SUMS.txt)
+1. 下载 [GaugeHarbor 1.1.5 macOS arm64 压缩包](https://github.com/ok-bunny/GaugeHarbor/releases/download/v1.1.5/GaugeHarbor-1.1.5-macOS-arm64.zip)。[发行说明](https://github.com/ok-bunny/GaugeHarbor/releases/tag/v1.1.5) · [SHA-256 校验值](https://github.com/ok-bunny/GaugeHarbor/releases/download/v1.1.5/SHA256SUMS.txt)
 2. 如果旧版正在运行，先退出。解压后，将 `GaugeHarbor.app` 移到「应用程序」文件夹并打开。已有的刷新和小组件设置会自动沿用。
-3. 点按菜单栏的 GaugeHarbor 图标。想在桌面查看读数时，打开「桌面小组件」开关。
+3. 点按菜单栏的 GaugeHarbor 图标。点按「小组件」即可显示或隐藏桌面小组件。
 
 发行包使用临时签名（ad-hoc），未经 Apple 公证。首次打开时，macOS 可能要求确认。如果你信任下载来源并决定继续，可按 Apple 的说明，在「系统设置 → 隐私与安全性」中选择「仍要打开」。日常监控无需 root 权限，也无需安装第三方工具或驱动。[Apple 关于打开下载应用的说明](https://support.apple.com/zh-cn/102445)
 
@@ -32,8 +32,6 @@ GaugeHarbor（仪表港，原名 DiskHealth）是一款只读的 macOS 菜单栏
 ## 本地数据与外观
 
 应用通过 IOKit 读取磁盘标识和 SMART，通过 Mach 读取 CPU、内存计数，通过 `vm.swapusage` 读取交换空间。网速仅读取本机接口的字节计数。采样和健康判断都在本机完成，磁盘标识、读数和壁纸均不会上传。刷新设置和小组件偏好保存在本机。
-
-「面板数据导出」默认关闭。开启后，应用会将最新的 CPU、内存和网速读数、存储卷名称与用量、磁盘型号、温度及健康状态写入本机的 `~/Library/Application Support/GaugeHarbor/Panel/status.json`，供本地面板读取。文件中不含磁盘序列号，关闭导出时会删除该文件。
 
 小组件可以从本机静态壁纸生成缩略图，取小组件所在区域的亮度来调整明暗。使用动态壁纸或无法读取壁纸时，会跟随系统外观。macOS 26.4 及以上使用原生 Liquid Glass，较早的受支持版本使用 AppKit 毛玻璃材质。开启系统的「减少动态效果」后，收拢和展开会直接切换。
 

@@ -52,23 +52,40 @@ struct ContentView: View {
                 DiskHealthHeader(disks: store.disks, isRefreshing: store.isRefreshing, complete: store.diskScanComplete)
             }
             Spacer(minLength: 2)
-            Toggle(isOn: Binding(get: { store.widgetVisible }, set: store.setWidgetVisible)) {
-                Label("小组件", systemImage: "rectangle.on.rectangle")
+            HStack(alignment: .center, spacing: 9) {
+                widgetToggle
+                Menu {
+                    Button("退出 GaugeHarbor") { NSApp.terminate(nil) }
+                } label: {
+                    Image(systemName: "ellipsis.circle").font(.system(size: 16))
+                        .frame(width: 24, height: 23)
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .help("更多选项").accessibilityLabel("更多选项")
             }
-            .toggleStyle(.button).controlSize(.small)
-            .help("显示或隐藏桌面小组件")
-            Menu {
-                Toggle("面板数据导出", isOn: Binding(get: { store.panelExportEnabled }, set: store.setPanelExportEnabled))
-                    .help("将当前采样写入本机 GaugeHarbor/Panel/status.json，供导航面板读取")
-                Divider()
-                Button("退出 GaugeHarbor") { NSApp.terminate(nil) }
-            } label: {
-                Image(systemName: "ellipsis.circle").font(.system(size: 16))
-                    .frame(width: 24, height: 23)
-            }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .help("更多选项").accessibilityLabel("更多选项")
         }
+    }
+
+    private var widgetToggle: some View {
+        let visible = store.widgetVisible
+        let tint = scheme == .dark ? Color(red: 0.67, green: 0.83, blue: 0.98)
+                                   : Color(red: 0.12, green: 0.34, blue: 0.54)
+        return Toggle(isOn: Binding(get: { store.widgetVisible }, set: store.setWidgetVisible)) {
+            Label("小组件", systemImage: "rectangle.on.rectangle")
+                .symbolVariant(visible ? .fill : .none)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(visible ? tint : MonitorStyle.detail(scheme))
+                .padding(.horizontal, 9)
+                .frame(height: 23)
+                .background(visible ? tint.opacity(0.13) : MonitorStyle.detail(scheme).opacity(0.06),
+                            in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .toggleStyle(.button)
+        .buttonStyle(.plain)
+        .fixedSize()
+        .animation(.easeInOut(duration: 0.16), value: visible)
+        .help(visible ? "隐藏桌面小组件" : "显示桌面小组件")
     }
 
     private var diskToolbar: some View {
