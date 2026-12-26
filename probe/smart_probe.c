@@ -1,5 +1,6 @@
 // smart_probe.c — 无 root 探测本机 NVMe SMART 健康数据（官方 IOKit CFPlugIn 接口）
 #include <stdio.h>
+#include "probe_media.h"
 #include <stdlib.h>
 #include <string.h>
 #include <IOKit/IOKitLib.h>
@@ -25,45 +26,16 @@ static unsigned long long cnt128(const uint64_t v[2]) {
 
 // 在控制器子树里找 IOMedia 的 BSD Name（diskN）
 static bool find_bsd_name(io_object_t ctrl, char *out, size_t outlen) {
-    io_iterator_t it1 = 0, it2 = 0, it3 = 0;
-    io_object_t a = 0, b = 0, c = 0;
+    io_iterator_t children = 0;
+    if (IORegistryEntryCreateIterator(ctrl, kIOServicePlane, kIORegistryIterateRecursively, &children)
+        != KERN_SUCCESS) return false;
+    io_object_t child;
     bool found = false;
-    out[0] = 0;
-    kern_return_t kr = IORegistryEntryCreateIterator(ctrl, kIOServicePlane,
-                                                     kIORegistryIterateRecursively | kIORegistryIterateParents, &it1);
-    // 上面创建的是从 ctrl 开始的递归迭代器（含自身），改为直接遍历 child
-    if (it1) IOObjectRelease(it1);
-    kr = IORegistryEntryGetChildIterator(ctrl, kIOServicePlane, &it1);
-    if (kr != KERN_SUCCESS) return false;
-    while (!found && (a = IOIteratorNext(it1)) != 0) {
-        kr = IORegistryEntryGetChildIterator(a, kIOServicePlane, &it2);
-        if (kr != KERN_SUCCESS) { IOObjectRelease(a); continue; }
-        while (!found && (b = IOIteratorNext(it2)) != 0) {
-            CFStringRef bn = IORegistryEntryCreateCFProperty(b, CFSTR("BSD Name"), kCFAllocatorDefault, 0);
-            if (bn) {
-                found = CFStringGetCString(bn, out, (CFIndex)outlen, kCFStringEncodingUTF8);
-                CFRelease(bn);
-            }
-            if (!found) {
-                kr = IORegistryEntryGetChildIterator(b, kIOServicePlane, &it3);
-                if (kr == KERN_SUCCESS) {
-                    while (!found && (c = IOIteratorNext(it3)) != 0) {
-                        CFStringRef bn3 = IORegistryEntryCreateCFProperty(c, CFSTR("BSD Name"), kCFAllocatorDefault, 0);
-                        if (bn3) {
-                            found = CFStringGetCString(bn3, out, (CFIndex)outlen, kCFStringEncodingUTF8);
-                            CFRelease(bn3);
-                        }
-                        IOObjectRelease(c);
-                    }
-                    if (it3) IOObjectRelease(it3); it3 = 0;
-                }
-            }
-            IOObjectRelease(b);
-        }
-        if (it2) IOObjectRelease(it2); it2 = 0;
-        IOObjectRelease(a);
+    while (!found && (child = IOIteratorNext(children))) {
+        found = whole_media_bsd(child, out, outlen);
+        IOObjectRelease(child);
     }
-    if (it1) IOObjectRelease(it1);
+    IOObjectRelease(children);
     return found;
 }
 

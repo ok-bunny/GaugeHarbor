@@ -1,8 +1,11 @@
 import AppKit
+import SwiftUI
 
 /// 卡片的材质跟随窗口边界，前景内容独立测量并保持清晰。
-final class WidgetGlassSurface: NSView {
-    init(frame: NSRect, content: NSView) {
+final class MonitorGlassSurface: NSView {
+    enum Placement { case menu, widget }
+
+    init(frame: NSRect, placement: Placement, content: NSView? = nil) {
         super.init(frame: frame)
         let radius: CGFloat = 16
         let surface: NSView
@@ -38,14 +41,35 @@ final class WidgetGlassSurface: NSView {
         wash.cornerRadius = radius
         wash.fillColor = NSColor(name: nil) { appearance in
             let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            return dark ? .black.withAlphaComponent(0.36) : .white.withAlphaComponent(0.18)
+            guard dark else { return .white.withAlphaComponent(0.18) }
+            // 小组件对应主面板的资源卡片；两种衬色都允许玻璃透出背景。
+            switch placement {
+            case .menu: return NSColor(srgbRed: 0.101, green: 0.120, blue: 0.145, alpha: 0.72)
+            case .widget: return NSColor(srgbRed: 0.163, green: 0.193, blue: 0.214, alpha: 0.70)
+            }
         }
         wash.autoresizingMask = [.width, .height]
         addSubview(wash)
-        content.frame = bounds
-        content.autoresizingMask = [.width, .height]
-        addSubview(content)
+        if let content {
+            content.frame = bounds
+            content.autoresizingMask = [.width, .height]
+            addSubview(content)
+        }
     }
 
     required init?(coder: NSCoder) { nil }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        // 透明窗口允许 WindowServer 采样后面的内容，前景文字保持独立。
+        window?.isOpaque = false
+        window?.backgroundColor = .clear
+    }
+}
+
+struct MenuGlassBackground: NSViewRepresentable {
+    func makeNSView(context: Context) -> MonitorGlassSurface {
+        MonitorGlassSurface(frame: .zero, placement: .menu)
+    }
+    func updateNSView(_ nsView: MonitorGlassSurface, context: Context) {}
 }

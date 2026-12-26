@@ -3,8 +3,6 @@
 
 #include <stdint.h>
 
-#define DH_MAX_DISKS 16
-
 // smart_status 取值
 #define DH_SMART_UNKNOWN 0
 #define DH_SMART_VERIFIED 1
@@ -30,8 +28,8 @@ typedef struct dh_disk_info {
     dh_ata_value_t ata_pending_sectors;   // attr 197
     dh_ata_value_t ata_offline_unc;       // attr 198
     dh_ata_value_t ata_crc_errors;        // attr 199
-    dh_ata_value_t ata_lba_written;       // attr 241（扇区数）
-    dh_ata_value_t ata_lba_read;          // attr 242（扇区数）
+    dh_ata_value_t ata_lba_written;       // attr 241（厂商定义的原始计数）
+    dh_ata_value_t ata_lba_read;          // attr 242（厂商定义的原始计数）
     int smart_status;      // DH_SMART_*
     int is_internal;       // 1 = 内置盘
     unsigned critical_warning;      // NVMe 临界警告位
@@ -52,7 +50,12 @@ typedef struct dh_disk_info {
     uint64_t error_log_entries;
 } dh_disk_info_t;
 
-// 探测所有物理磁盘；返回写入 out 的条目数，失败返回负数
-int dh_probe_disks(dh_disk_info_t *out, int max);
+// 同步枚举物理整盘。条目在回调期间有效，返回 0 表示清单不完整。
+typedef void (*dh_disk_visitor_t)(const dh_disk_info_t *disk, void *context);
+int dh_enumerate_disks(dh_disk_visitor_t visit, void *context);
+
+// 兼容固定缓冲区的调用方。空间不足返回 -ENOSPC，其他失败也返回负值。
+#define DH_MAX_DISKS 16  /* 旧客户端的默认缓冲区长度 */
+int dh_probe_disks(dh_disk_info_t *out, int capacity);
 
 #endif /* SMART_BRIDGE_H */
