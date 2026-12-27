@@ -4,13 +4,13 @@
 
 GaugeHarbor (仪表港), formerly DiskHealth, is a read-only menu bar monitor for **Apple silicon Macs running macOS 14 or later**. The menu bar panel and optional desktop widget show drive health, CPU, memory, swap, uptime, and current download and upload speeds. The app interface is in Simplified Chinese.
 
-## What’s new in 1.1.5
+## What’s new in 1.1.6
 
-The **小组件** button now lines up with the More menu. A soft blue background and a filled icon indicate that the widget is visible. Version 1.1.5 removes dashboard data export. If you used this feature and want to clear the last saved snapshot, turn off export in the previous version before upgrading.
+Version 1.1.6 restores local dashboard export using the same version 1 JSON format. Click the GaugeHarbor menu bar icon, open **…** in the upper right and select **面板数据导出** to share the latest readings with a local dashboard.
 
 ## Install
 
-1. Download [GaugeHarbor 1.1.5 for macOS arm64](https://github.com/ok-bunny/GaugeHarbor/releases/download/v1.1.5/GaugeHarbor-1.1.5-macOS-arm64.zip). [Release notes](https://github.com/ok-bunny/GaugeHarbor/releases/tag/v1.1.5) · [SHA-256 checksums](https://github.com/ok-bunny/GaugeHarbor/releases/download/v1.1.5/SHA256SUMS.txt)
+1. Download [GaugeHarbor 1.1.6 for macOS arm64](https://github.com/ok-bunny/GaugeHarbor/releases/download/v1.1.6/GaugeHarbor-1.1.6-macOS-arm64.zip). [Release notes](https://github.com/ok-bunny/GaugeHarbor/releases/tag/v1.1.6) · [SHA-256 checksums](https://github.com/ok-bunny/GaugeHarbor/releases/download/v1.1.6/SHA256SUMS.txt)
 2. Quit the previous version if it is running. Unzip the archive, move `GaugeHarbor.app` to Applications and open it. Your existing refresh and widget settings carry over.
 3. Click the GaugeHarbor icon in the menu bar. Click **小组件** to show or hide the desktop widget.
 
@@ -30,6 +30,8 @@ GaugeHarbor takes an initial reading when it starts. Both automatic refresh swit
 SMART coverage depends on the drive and its enclosure. Some USB bridges expose only identification data or an overall status. A missing reading is shown as a dash, and insufficient evidence for a health rating is shown as **未知** (unknown). Capacity figures cover visible local APFS and HFS+ volumes. GaugeHarbor reads APFS container capacity and volume roles using the macOS diskutil tool. When it cannot determine the unit for an ATA transfer counter, it shows the raw value.
 
 ## Local data and appearance
+
+Dashboard export is off by default. When enabled, GaugeHarbor writes the latest CPU, memory and network readings, volume names and usage, drive models, temperatures and health ratings to `~/Library/Application Support/GaugeHarbor/Panel/status.json`. Resources and drives update on their own refresh schedules, with separate timestamps. The file excludes drive serial numbers. Turning off export removes the file.
 
 The app reads SMART and device information through IOKit, CPU and memory counters through Mach, and swap through `vm.swapusage`. Network readings use local interface byte counters and do not inspect packet contents. Monitoring and health checks run on your Mac. The app does not send drive identifiers, readings or wallpaper to a server. Refresh settings and desktop panel preferences are saved locally.
 

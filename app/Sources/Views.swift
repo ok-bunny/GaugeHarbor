@@ -55,6 +55,10 @@ struct ContentView: View {
             HStack(alignment: .center, spacing: 9) {
                 widgetToggle
                 Menu {
+                    Toggle("面板数据导出", isOn: Binding(get: { store.panelExportEnabled },
+                                                       set: store.setPanelExportEnabled))
+                        .help("将最新读数写入本机 GaugeHarbor/Panel/status.json，关闭时删除文件")
+                    Divider()
                     Button("退出 GaugeHarbor") { NSApp.terminate(nil) }
                 } label: {
                     Image(systemName: "ellipsis.circle").font(.system(size: 16))

@@ -4,13 +4,13 @@
 
 GaugeHarbor（仪表港，原名 DiskHealth）是一款只读的 macOS 菜单栏监控工具，适用于搭载 **Apple 芯片、运行 macOS 14 或更高版本**的 Mac。点按菜单栏图标，可查看磁盘健康、CPU、内存、交换空间、开机时长和当前下载、上传速率，也能打开常驻桌面的小组件。应用界面为简体中文。
 
-## 1.1.5 更新
+## 1.1.6 更新
 
-「小组件」按钮与右侧的三点菜单已垂直居中对齐。小组件显示时，按钮采用淡蓝色底和实心图标。1.1.5 已移除面板数据导出功能。若你曾在旧版开启导出，想一并清除上次保存的数据，可在升级前先关闭该选项。
+1.1.6 恢复了「面板数据导出」，沿用第 1 版 JSON 格式。点按菜单栏的 GaugeHarbor 图标，在右上角的「…」菜单中打开该选项，即可让本地面板读取最新数据。
 
 ## 下载安装
 
-1. 下载 [GaugeHarbor 1.1.5 macOS arm64 压缩包](https://github.com/ok-bunny/GaugeHarbor/releases/download/v1.1.5/GaugeHarbor-1.1.5-macOS-arm64.zip)。[发行说明](https://github.com/ok-bunny/GaugeHarbor/releases/tag/v1.1.5) · [SHA-256 校验值](https://github.com/ok-bunny/GaugeHarbor/releases/download/v1.1.5/SHA256SUMS.txt)
+1. 下载 [GaugeHarbor 1.1.6 macOS arm64 压缩包](https://github.com/ok-bunny/GaugeHarbor/releases/download/v1.1.6/GaugeHarbor-1.1.6-macOS-arm64.zip)。[发行说明](https://github.com/ok-bunny/GaugeHarbor/releases/tag/v1.1.6) · [SHA-256 校验值](https://github.com/ok-bunny/GaugeHarbor/releases/download/v1.1.6/SHA256SUMS.txt)
 2. 如果旧版正在运行，先退出。解压后，将 `GaugeHarbor.app` 移到「应用程序」文件夹并打开。已有的刷新和小组件设置会自动沿用。
 3. 点按菜单栏的 GaugeHarbor 图标。点按「小组件」即可显示或隐藏桌面小组件。
 
@@ -30,6 +30,8 @@ GaugeHarbor（仪表港，原名 DiskHealth）是一款只读的 macOS 菜单栏
 能读到哪些 SMART 指标取决于磁盘和硬盘盒。有些 USB 桥接芯片只提供设备标识或总体状态。缺失的读数显示为「—」，无法判断健康等级时显示「未知」。存储用量覆盖本机可见的 APFS 和 HFS+ 卷，应用通过 macOS 自带的 `diskutil` 读取 APFS 容器容量和卷角色。ATA 读写计数的单位无法确认时，会显示原始计数。
 
 ## 本地数据与外观
+
+「面板数据导出」默认关闭。开启后，应用将最新的 CPU、内存、网速、卷名与用量、磁盘型号、温度和健康状态写入 `~/Library/Application Support/GaugeHarbor/Panel/status.json`。资源和磁盘各自刷新时更新相应读数及时间戳。文件只保留最新快照，不含磁盘序列号。关闭导出时会删除文件。
 
 应用通过 IOKit 读取磁盘标识和 SMART，通过 Mach 读取 CPU、内存计数，通过 `vm.swapusage` 读取交换空间。网速仅读取本机接口的字节计数。采样和健康判断都在本机完成，磁盘标识、读数和壁纸均不会上传。刷新设置和小组件偏好保存在本机。
 

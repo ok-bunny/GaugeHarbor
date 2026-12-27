@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import Combine
 
 // MARK: - 数据中心：探测磁盘（自动刷新默认关闭，可手动刷新）
 
@@ -18,9 +19,13 @@ final class DiskStore: ObservableObject {
     @Published private(set) var refreshInterval: TimeInterval
     @Published private(set) var widgetVisible: Bool
     @Published private(set) var widgetAlwaysOnTop: Bool
+    @Published private(set) var panelExportEnabled: Bool
 
     private var timer: Timer?
     private let d = UserDefaults.standard
+    private let panelFile = PanelStatusFile()
+    private var panelStatus = PanelStatus()
+    private var resourceObservation: AnyCancellable?
 
     var overall: HealthLevel {
         let highest = disks.map(\.health).max() ?? .unknown
@@ -41,6 +46,13 @@ final class DiskStore: ObservableObject {
         refreshInterval = Self.validInterval(d.object(forKey: "dh_interval") as? Double)
         widgetVisible = d.bool(forKey: "dh_widgetVisible")
         widgetAlwaysOnTop = d.bool(forKey: "dh_widgetAlwaysOnTop")
+        panelExportEnabled = d.bool(forKey: "gh_panelExportEnabled")
+        panelFile.submit(panelExportEnabled ? panelStatus : nil)
+        resourceObservation = resources.$lastRefresh.sink { [weak self] date in
+            guard let self, self.panelExportEnabled, let date else { return }
+            self.updatePanelResources(at: date)
+            self.panelFile.submit(self.panelStatus)
+        }
         refresh()
         // 启动时恢复桌面小组件（等 AppKit 就绪）
         let restore = widgetVisible
@@ -54,12 +66,42 @@ final class DiskStore: ObservableObject {
         autoRefresh = on
         d.set(on, forKey: "dh_autoRefresh")
         scheduleNext()
+        exportPanelStorage()
     }
 
     func setRefreshInterval(_ t: TimeInterval) {
         refreshInterval = Self.validInterval(t)
         d.set(refreshInterval, forKey: "dh_interval")
         if autoRefresh { scheduleNext() }
+        exportPanelStorage()
+    }
+
+    func setPanelExportEnabled(_ enabled: Bool) {
+        guard panelExportEnabled != enabled else { return }
+        panelExportEnabled = enabled
+        d.set(enabled, forKey: "gh_panelExportEnabled")
+        panelStatus = PanelStatus()
+        if enabled {
+            if let date = resources.lastRefresh { updatePanelResources(at: date) }
+            if let lastRefresh { updatePanelStorage(at: lastRefresh) }
+        }
+        panelFile.submit(enabled ? panelStatus : nil)
+    }
+
+    private func updatePanelResources(at date: Date) {
+        panelStatus.updateResources(at: date, cpu: resources.cpuUsage, memory: resources.memory,
+                                    network: resources.networkRate)
+    }
+
+    private func updatePanelStorage(at date: Date) {
+        panelStatus.updateStorage(at: date, interval: autoRefresh ? refreshInterval : nil,
+                                  volumes: volumes, disks: disks)
+    }
+
+    private func exportPanelStorage() {
+        guard panelExportEnabled, let lastRefresh else { return }
+        updatePanelStorage(at: lastRefresh)
+        panelFile.submit(panelStatus)
     }
 
     func setWidgetVisible(_ on: Bool) {
@@ -88,6 +130,7 @@ final class DiskStore: ObservableObject {
                     self.disks = result
                     self.volumes = vols
                     self.lastRefresh = Date()
+                    self.exportPanelStorage()
                 }
                 self.isRefreshing = false
                 self.scheduleNext()
