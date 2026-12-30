@@ -2,13 +2,19 @@
 
 [简体中文](README.zh-CN.md) · [Project website](https://ok-bunny.github.io/GaugeHarbor/en/) · [Releases](https://github.com/ok-bunny/GaugeHarbor/releases)
 
-GaugeHarbor (仪表港), formerly DiskHealth, is a read-only menu bar monitor for **Apple silicon Macs running macOS 14 or later**. The menu bar panel and optional desktop widget show drive health, CPU, memory, swap, uptime, and current download and upload speeds. The app interface is in Simplified Chinese.
+GaugeHarbor (仪表港), formerly DiskHealth, is a read-only system monitor for **macOS and Windows 11**. Open the Mac menu bar or Windows system tray panel to check drive health, CPU, memory, swap, uptime and live network speeds. Both versions include a desktop widget and a Simplified Chinese interface.
 
 ## What’s new in 1.1.6
 
-Version 1.1.6 restores local dashboard export using the same version 1 JSON format. Click the GaugeHarbor menu bar icon, open **…** in the upper right and select **面板数据导出** to share the latest readings with a local dashboard.
+Version 1.1.6 is available for macOS and Windows 11. Both builds support version 1 JSON dashboard export. Open **…** in the upper right of the panel and select **面板数据导出** to share the latest readings with a local dashboard.
 
 ## Install
+
+### Windows 11
+
+Download the [Windows 11 portable ZIP](https://github.com/ok-bunny/GaugeHarbor/releases/download/v1.1.6/GaugeHarbor-1.1.6-Windows11.zip), extract the files and run `GaugeHarbor.exe`. Click the gauge in the system tray to reopen the panel. The ZIP includes buildable source code. This build was tested in a Parallels Windows 11 ARM64 virtual machine. [Windows source ZIP](https://github.com/ok-bunny/GaugeHarbor/releases/download/v1.1.6/GaugeHarbor-1.1.6-Windows11-source.zip) · [Windows checksums](https://github.com/ok-bunny/GaugeHarbor/releases/download/v1.1.6/SHA256SUMS-Windows11.txt) · [Windows guide (简体中文)](windows/README.md)
+
+### macOS 14 or later on Apple silicon
 
 1. Download [GaugeHarbor 1.1.6 for macOS arm64](https://github.com/ok-bunny/GaugeHarbor/releases/download/v1.1.6/GaugeHarbor-1.1.6-macOS-arm64.zip). [Release notes](https://github.com/ok-bunny/GaugeHarbor/releases/tag/v1.1.6) · [SHA-256 checksums](https://github.com/ok-bunny/GaugeHarbor/releases/download/v1.1.6/SHA256SUMS.txt)
 2. Quit the previous version if it is running. Unzip the archive, move `GaugeHarbor.app` to Applications and open it. Your existing refresh and widget settings carry over.
@@ -21,23 +27,32 @@ The release is ad-hoc signed and has not been notarized by Apple. macOS may ask 
 | View | What it shows |
 | --- | --- |
 | Drive health | SMART status and available readings from NVMe and ATA/SATA drives. Expand a drive to see its model, serial number, firmware and supported counters, such as wear, spare capacity, temperature, power-on hours or sector errors. |
-| System resources | System-wide CPU utilization, estimated physical memory in use, and swap used out of the amount macOS has currently allocated. |
+| System resources | System-wide CPU utilization, physical memory in use, and swap usage. On Windows, Swap shows current usage and allocated size across paging files. |
 | Network traffic | Download and upload rates in bytes per second, summed across active physical Wi-Fi and Ethernet interfaces. These are changes in the system’s byte counters between samples. |
 | Desktop panel | An expanded view of drives and storage usage, or a compact view with CPU, memory and swap rings. Both views show download and upload rates and time since startup, including sleep. Use the arrow to switch views and the pin to keep the panel above other windows. Its position, view and pin settings persist. |
 
 GaugeHarbor takes an initial reading when it starts. Both automatic refresh switches default to off. **磁盘自动刷新** controls SMART and storage readings at intervals of 10 seconds, 30 seconds, 1 minute, 5 minutes or 1 hour. The separate resource switch samples CPU, memory, swap and network rates every 2 seconds. You can also refresh either group once.
 
-SMART coverage depends on the drive and its enclosure. Some USB bridges expose only identification data or an overall status. A missing reading is shown as a dash, and insufficient evidence for a health rating is shown as **未知** (unknown). Capacity figures cover visible local APFS and HFS+ volumes. GaugeHarbor reads APFS container capacity and volume roles using the macOS diskutil tool. When it cannot determine the unit for an ATA transfer counter, it shows the raw value.
+SMART coverage depends on the drive, enclosure, driver and permissions. Virtual machines often lack access to the host’s SMART data. A missing reading is shown as a dash, and insufficient evidence for a health rating is shown as **未知** (unknown). macOS reports capacity by APFS container or HFS+ volume. Windows reports local fixed and removable volumes. When GaugeHarbor cannot determine the unit for an ATA transfer counter, it shows the raw value.
 
 ## Local data and appearance
 
-Dashboard export is off by default. When enabled, GaugeHarbor writes the latest CPU, memory and network readings, volume names and usage, drive models, temperatures and health ratings to `~/Library/Application Support/GaugeHarbor/Panel/status.json`. Resources and drives update on their own refresh schedules, with separate timestamps. The file excludes drive serial numbers. Turning off export removes the file.
+Dashboard export is off by default. When enabled, GaugeHarbor saves the latest CPU, memory and network readings, volume names and usage, drive models, temperatures and health ratings locally. Resources and drives update on their own refresh schedules, with separate timestamps. The file excludes drive serial numbers. Turning off export removes the file.
 
-The app reads SMART and device information through IOKit, CPU and memory counters through Mach, and swap through `vm.swapusage`. Network readings use local interface byte counters and do not inspect packet contents. Monitoring and health checks run on your Mac. The app does not send drive identifiers, readings or wallpaper to a server. Refresh settings and desktop panel preferences are saved locally.
+- macOS writes to `~/Library/Application Support/GaugeHarbor/Panel/status.json`
+- Windows writes to `%LOCALAPPDATA%\GaugeHarbor\Panel\status.json`
+
+On macOS, the app reads SMART and device information through IOKit, CPU and memory counters through Mach, and swap through `vm.swapusage`. Windows uses system APIs and WMI. Network readings use local interface byte counters and do not inspect packet contents. Monitoring and health checks run locally. The app does not send drive identifiers, readings or wallpaper to a server. Refresh settings and widget preferences are saved locally.
 
 The panel can sample the brightness of a thumbnail of the local static wallpaper behind it. If the wallpaper is dynamic or unavailable, the panel follows the system appearance. It uses native Liquid Glass on macOS 26.4 or later and a frosted AppKit material on earlier supported systems. The expand/collapse transition respects Reduce Motion.
 
 ## Build from source
+
+### Windows 11
+
+Run `windows\build.cmd` from the repository root to build `dist\windows\GaugeHarbor.exe`. Run `windows\build.cmd test` to build and test. Use the main branch or the Windows source ZIP above, both of which include the shared artwork at `app/Resources/GaugeHarbor.png`. The automatically generated GitHub source archives for the original `v1.1.6` tag contain the macOS release.
+
+### macOS
 
 Use Apple’s Xcode or Command Line Tools with Swift, Clang and the **macOS 26 SDK or newer**. The SDK must include AppKit's `NSGlassEffectView` declaration. The resulting arm64 app targets macOS 14 or later.
 
