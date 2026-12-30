@@ -143,10 +143,11 @@ h3 { font-size: 1.02rem; line-height: 1.45; margin-bottom: .25rem; }
 .cadence article { margin-top: 1rem; padding-top: .85rem; border-top: 1px solid #b9cdc1; }
 .cadence p { color: #334d45; }
 .get { padding-block: clamp(2.8rem, 6vw, 5rem); }
-.get-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .6rem; }
+.get-heading, .platform-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .6rem; }
 .platforms { display: grid; grid-template-columns: 1fr 1fr; gap: 2.25rem; margin-top: 1.75rem; }
 .platforms article { display: flex; flex-direction: column; border-top: 1px solid var(--line); padding-top: 1.35rem; }
 .platforms h3 { font-size: 1.4rem; }
+.platforms h3 span { display: inline-block; color: var(--mint); margin-inline-start: .35rem; font: 600 .9rem/1.4 ui-monospace, "SFMono-Regular", Consolas, monospace; }
 .platforms p { margin: .4rem 0 1.35rem; color: #c6d4d6; overflow-wrap: anywhere; }
 .platforms .actions { margin-top: auto; gap: .8rem 1.1rem; }
 footer { border-top: 1px solid var(--line); color: var(--muted); font-size: .88rem; }

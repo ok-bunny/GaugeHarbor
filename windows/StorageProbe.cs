@@ -23,17 +23,26 @@ namespace GaugeHarbor
 
         public static void Decode(Disk disk, byte[] log)
         {
-            if (log == null || log.Length != 512 || log.All(b => b == 0) || log.All(b => b == 255)) return;
+            if (log == null || log.Length != 512 || log[0] == 255) return;
             int kelvin = BitConverter.ToUInt16(log, 1);
-            if (kelvin > 0 && kelvin != 65535) disk.Temperature = kelvin - 273;
-            if (log[3] <= 100) disk.Spare = log[3];
-            if (log[4] <= 100) disk.Threshold = log[4];
-            disk.Wear = log[5];
+            bool temperature = kelvin >= 173 && kelvin <= 523;
+            bool spare = log[3] <= 100 && log[4] <= 100 && (log[3] != 0 || log[4] != 0);
+            var errors = Counter(log, 160);
+            // Do not turn an empty/placeholder page into a clean bill of health.
+            // Preserve explicit alarms even when a driver omits other fields.
+            if (!temperature && !spare && log[0] == 0 && errors.IsZero && (log[5] == 0 || log[5] == 255)) return;
+            if (temperature) disk.Temperature = kelvin - 273;
+            if (spare)
+            {
+                disk.Spare = log[3];
+                disk.Threshold = log[4];
+            }
+            if (spare || (log[5] > 0 && (temperature || log[5] != 255))) disk.Wear = log[5];
             disk.Nvme = new NvmeLog {
                 Warning = log[0], Read = Counter(log, 32), Written = Counter(log, 48),
                 Reads = Counter(log, 64), Writes = Counter(log, 80), Busy = Counter(log, 96),
                 Cycles = Counter(log, 112), Hours = Counter(log, 128), UnsafeShutdowns = Counter(log, 144),
-                MediaErrors = Counter(log, 160), ErrorEntries = Counter(log, 176)
+                MediaErrors = errors, ErrorEntries = Counter(log, 176)
             };
         }
 
@@ -65,7 +74,9 @@ namespace GaugeHarbor
                         output.Length, out returned, IntPtr.Zero) || returned < Header + ProtocolSize) continue;
                     int offset = BitConverter.ToInt32(output, Header + 16);
                     int size = BitConverter.ToInt32(output, Header + 20);
-                    if (BitConverter.ToUInt32(output, Header) != 3 || BitConverter.ToUInt32(output, Header + 4) != 2 ||
+                    if (BitConverter.ToUInt32(output, 0) != Header + ProtocolSize ||
+                        BitConverter.ToUInt32(output, 4) != Header + ProtocolSize ||
+                        BitConverter.ToUInt32(output, Header) != 3 || BitConverter.ToUInt32(output, Header + 4) != 2 ||
                         size < LogSize || offset < ProtocolSize || offset > returned - Header - LogSize) continue;
                     var log = new byte[LogSize];
                     Buffer.BlockCopy(output, Header + offset, log, 0, log.Length);
@@ -139,11 +150,25 @@ namespace GaugeHarbor
             disk.WriteErrors = counters.Number("WriteErrorsUncorrected");
         }
 
+        // Fixed media can be attached over USB. Only label an unambiguous partition mapping.
+        internal static string VolumeConnection(char drive, List<Row> partitions, List<Disk> disks)
+        {
+            if (partitions == null) return null;
+            char letter = char.ToUpperInvariant(drive);
+            var numbers = partitions.Where(p =>
+                p.Text("DriveLetter").Equals(letter.ToString(), StringComparison.OrdinalIgnoreCase) ||
+                p.Number("DriveLetter") == letter).Select(p => p.Number("DiskNumber")).Distinct().ToArray();
+            if (numbers.Length != 1) return null;
+            var disk = disks.Find(d => d.Index == numbers[0]);
+            return disk == null ? null : disk.Connection;
+        }
+
         public static Storage Read()
         {
             var result = new Storage();
             var drives = Row.Query(SystemScope, "SELECT Index,Model,SerialNumber,FirmwareRevision,InterfaceType,Size,PNPDeviceID FROM Win32_DiskDrive");
             var devices = Row.Optional(StorageScope, "SELECT Number,BusType,HealthStatus FROM MSFT_Disk");
+            var partitions = Row.Optional(StorageScope, "SELECT DiskNumber,DriveLetter FROM MSFT_Partition");
             var counters = Row.Optional(StorageScope, "SELECT DeviceId,Temperature,Wear,PowerOnHours,ReadErrorsUncorrected,WriteErrorsUncorrected FROM MSFT_StorageReliabilityCounter");
             var predictions = Row.Optional(@"root\wmi", "SELECT InstanceName,PredictFailure FROM MSStorageDriver_FailurePredictStatus");
             var attributes = Row.Optional(@"root\wmi", "SELECT InstanceName,VendorSpecific FROM MSStorageDriver_FailurePredictData");
@@ -158,12 +183,16 @@ namespace GaugeHarbor
                 // Exclude mounted VHDs and Storage Spaces logical aggregates.
                 if (bus == 15 || bus == 16) continue;
                 string model = drive.Text("Model");
+                string instance = drive.Text("PNPDeviceID");
+                string adapter = drive.Text("InterfaceType");
+                string connection = bus > 0 && bus < Buses.Length ? Buses[bus] : adapter;
+                bool external = bus == 7 || bus == 4 || bus == 12 || adapter.Equals("USB", StringComparison.OrdinalIgnoreCase)
+                    || instance.StartsWith(@"USBSTOR\", StringComparison.OrdinalIgnoreCase);
                 var disk = new Disk {
                     Index = index, Model = model, Firmware = drive.Text("FirmwareRevision"),
                     Size = drive.Number("Size"), Serial = drive.Text("SerialNumber"),
-                    Bus = bus > 0 && bus < Buses.Length ? Buses[bus] : drive.Text("InterfaceType"),
-                    External = bus == 7 || bus == 4 || bus == 12,
-                    Virtual = bus == 14 || VirtualName(model) || (VirtualMachine.Value && bus != 7 && bus != 17)
+                    Bus = connection, External = external,
+                    Virtual = bus == 14 || VirtualName(model) || (VirtualMachine.Value && !external && bus != 17)
                 };
                 if (!disk.Virtual)
                 {
@@ -171,7 +200,6 @@ namespace GaugeHarbor
                     ReadCounters(disk, Matching(counters, "DeviceId", index));
                     if (bus == 17 || model.IndexOf("NVMe", StringComparison.OrdinalIgnoreCase) >= 0)
                         NvmeLog.ReadDevice(disk);
-                    string instance = drive.Text("PNPDeviceID");
                     Row status = ForInstance(predictions, instance);
                     if (status != null && status.ContainsKey("PredictFailure"))
                         disk.PredictFailure = Convert.ToBoolean(status["PredictFailure"]);
@@ -195,7 +223,7 @@ namespace GaugeHarbor
                     string label = drive.VolumeLabel;
                     result.Volumes.Add(new Volume {
                         Name = label.Length == 0 ? letter : label + " (" + letter + ")",
-                        Used = size - available, Total = size, Internal = kind == DriveType.Fixed
+                        Used = size - available, Total = size, Connection = VolumeConnection(letter[0], partitions, result.Disks)
                     });
                 }
                 catch (IOException) { }

@@ -10,7 +10,7 @@ namespace GaugeHarbor
     // Detach values from COM before handing the results to another thread.
     internal sealed class Row : Dictionary<string, object>
     {
-        private Row() : base(StringComparer.OrdinalIgnoreCase) { }
+        internal Row() : base(StringComparer.OrdinalIgnoreCase) { }
 
         public string Text(string key)
         {

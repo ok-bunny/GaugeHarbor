@@ -4,15 +4,17 @@
 
 GaugeHarbor（仪表港，原名 DiskHealth）是一款适用于 **macOS 和 Windows 11** 的只读系统监控工具。点按 Mac 菜单栏或 Windows 系统托盘的仪表图标，可查看磁盘健康、CPU、内存、交换空间、开机时长和实时网速，也能打开常驻桌面的小组件。两个版本均使用简体中文界面。
 
-## 1.1.6 更新
+## 当前版本
 
-1.1.6 提供 macOS 和 Windows 11 两个版本。在主面板右上角「…」菜单中开启「面板数据导出」，本地面板即可通过第 1 版 JSON 格式读取最新数据。
+**[Windows 11 版 1.1.7](https://github.com/ok-bunny/GaugeHarbor/releases/tag/v1.1.7)** 修复了刷新后小组件无法完全展开的问题。配置被占用时会保留原设置并自动重试。新版还改进了面板导出文件的清理、NVMe 健康判断和 USB 硬盘识别。**[macOS 版保持 1.1.6](https://github.com/ok-bunny/GaugeHarbor/releases/tag/v1.1.6)**。
 
 ## 下载安装
 
 ### Windows 11
 
-下载 [Windows 11 便携版 ZIP](https://github.com/ok-bunny/GaugeHarbor/releases/download/v1.1.6/GaugeHarbor-1.1.6-Windows11.zip)，解压后双击 `GaugeHarbor.exe`。通过任务栏通知区域的仪表图标重新打开面板。便携包内含可构建的源码，已在 Parallels Windows 11 ARM64 虚拟机上测试。[独立源码包](https://github.com/ok-bunny/GaugeHarbor/releases/download/v1.1.6/GaugeHarbor-1.1.6-Windows11-source.zip) · [Windows 校验值](https://github.com/ok-bunny/GaugeHarbor/releases/download/v1.1.6/SHA256SUMS-Windows11.txt) · [使用与构建说明](windows/README.md)
+退出旧版，下载 [1.1.7 便携版 ZIP](https://github.com/ok-bunny/GaugeHarbor/releases/download/v1.1.7/GaugeHarbor-1.1.7-Windows11.zip)，解压后双击 `GaugeHarbor.exe`。原有设置会保留。点击任务栏通知区域的仪表图标即可重新打开面板。便携包内含可构建的源码，已在 Parallels Windows 11 ARM64 虚拟机上测试。
+
+[Windows 独立源码包](https://github.com/ok-bunny/GaugeHarbor/releases/download/v1.1.7/GaugeHarbor-1.1.7-Windows11-source.zip) · [Windows 校验值](https://github.com/ok-bunny/GaugeHarbor/releases/download/v1.1.7/SHA256SUMS-Windows11.txt) · [使用与构建说明](windows/README.md)
 
 ### macOS 14 及以上（Apple 芯片）
 
@@ -37,7 +39,7 @@ GaugeHarbor（仪表港，原名 DiskHealth）是一款适用于 **macOS 和 Win
 
 ## 本地数据与外观
 
-「面板数据导出」默认关闭。开启后，应用将最新的 CPU、内存、网速、卷名与用量、磁盘型号、温度和健康状态写入本机。资源和磁盘各自刷新时更新相应读数及时间戳。文件只保留最新快照，不含磁盘序列号。关闭导出时会删除文件。
+「面板数据导出」默认关闭，可在主面板右上角的「…」菜单中开启。开启后，应用将最新的 CPU、内存、网速、卷名与用量、磁盘型号、温度和健康状态写入本机。资源和磁盘各自刷新时更新相应读数及时间戳。文件只保留最新快照，不含磁盘序列号。关闭导出时会删除文件。Windows 版遇到文件占用时会自动重试。
 
 - macOS 存放在 `~/Library/Application Support/GaugeHarbor/Panel/status.json`
 - Windows 存放在 `%LOCALAPPDATA%\GaugeHarbor\Panel\status.json`
@@ -50,7 +52,7 @@ macOS 版通过 IOKit 读取磁盘标识和 SMART，通过 Mach 读取 CPU、内
 
 ### Windows 11
 
-在仓库根目录运行 `windows\build.cmd`，生成 `dist\windows\GaugeHarbor.exe`。运行 `windows\build.cmd test` 可构建并测试。构建需要 `app/Resources/GaugeHarbor.png`，请使用仓库主分支或上方的 Windows 独立源码包。GitHub 自动生成的 `v1.1.6` 源码归档对应原始 macOS 发行版。
+在仓库根目录运行 `windows\build.cmd`，生成 `dist\windows\GaugeHarbor.exe`。运行 `windows\build.cmd test` 可构建并测试。构建需要 `app/Resources/GaugeHarbor.png`，请使用 [v1.1.7 源码](https://github.com/ok-bunny/GaugeHarbor/tree/v1.1.7) 或上方的 Windows 独立源码包。
 
 ### macOS
 

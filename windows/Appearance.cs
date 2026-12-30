@@ -72,10 +72,14 @@ namespace GaugeHarbor
     internal static class Palette
     {
         private const string ThemeKey = @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
-        public static bool Dark(bool taskbar)
+        public static bool Dark(bool taskbar, string path = ThemeKey)
         {
             string key = taskbar ? "SystemUsesLightTheme" : "AppsUseLightTheme";
-            return (int)Registry.GetValue(ThemeKey, key, 1) == 0;
+            try { return (Registry.GetValue(path, key, null) as int?) == 0; }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            catch (System.Security.SecurityException) { }
+            return false;
         }
         public static SolidColorBrush Brush(string hex)
         {
@@ -144,7 +148,6 @@ namespace GaugeHarbor
 
         public bool IsDark(Window widget)
         {
-            if (Palette.Dark(false)) return true;
             try
             {
                 var source = ReadThumbnail();
@@ -171,6 +174,7 @@ namespace GaugeHarbor
             }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
+            catch (System.Security.SecurityException) { }
             catch (NotSupportedException) { }
             catch (ArgumentException) { }
             catch (FormatException) { }

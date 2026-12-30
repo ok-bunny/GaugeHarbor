@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Point = System.Drawing.Point;
@@ -20,8 +21,12 @@ namespace GaugeHarbor
         public readonly Window Widget = (Window)UI.Load("Widget.xaml");
         private readonly Preferences prefs;
         private readonly Action save;
-        private readonly Readouts[] views;
-        private readonly HashSet<string> expanded = new HashSet<string>();
+        private readonly Readouts tiles, bars, rings;
+        private Resources latest;
+        private Reading[] readings;
+        private DoubleAnimation heightAnimation;
+        private Health health = Health.Unknown;
+        private Dictionary<string, DiskViews> diskViews = new Dictionary<string, DiskViews>();
         private readonly Wallpaper wallpaper = new Wallpaper();
         private readonly Viewbox chevron;
         private readonly Button widgetButton;
@@ -30,7 +35,7 @@ namespace GaugeHarbor
         private bool? panelDark, widgetDark;
         private bool arranged, closing;
         internal ContextMenu ActiveMenu { get; private set; }
-        private DateTime hiddenAt;
+        private readonly System.Diagnostics.Stopwatch hidden = new System.Diagnostics.Stopwatch();
         private Point anchor;
         private Rectangle panelArea;
         private readonly DispatcherTimer themeTimer = new DispatcherTimer();
@@ -103,11 +108,9 @@ namespace GaugeHarbor
                     else if (prefs.WidgetVisible) ToggleWidget();
                 };
             }
-            views = new [] {
-                new Readouts(Panel, "Tiles", "tile", "Rates"),
-                new Readouts(Widget, "Bars", "bar", "ExpandedRates"),
-                new Readouts(Widget, "Rings", "ring", "CompactRates")
-            };
+            tiles = new Readouts(Panel, "Tiles", "tile", "Rates");
+            bars = new Readouts(Widget, "Bars", "bar", "ExpandedRates");
+            rings = new Readouts(Widget, "Rings", "ring", "CompactRates");
             UpdateToggle();
             UpdatePin(false);
             UpdateMode(false);
@@ -117,6 +120,7 @@ namespace GaugeHarbor
             themeTimer.Interval = TimeSpan.FromSeconds(15);
             themeTimer.Tick += delegate {
                 RefreshAppearance();
+                if (StatusChanged != null) StatusChanged(health);
                 if (Widget.IsVisible) ResizeWidget(false);
             };
             themeTimer.Start();
@@ -146,6 +150,7 @@ namespace GaugeHarbor
             anchor = point;
             panelArea = Screen.FromPoint(point).WorkingArea;
             RefreshAppearance();
+            Render(tiles);
             Panel.MaxHeight = Math.Min(590, panelArea.Height / Desktop.Scale(Panel) - 8);
             Panel.Topmost = true;
             Panel.Show();
@@ -156,7 +161,7 @@ namespace GaugeHarbor
         public void TogglePanel(Point point)
         {
             if (Panel.IsVisible) HidePanel();
-            else if ((DateTime.UtcNow - hiddenAt).TotalMilliseconds > 220) ShowPanel(point);
+            else if (!hidden.IsRunning || hidden.ElapsedMilliseconds > 220) ShowPanel(point);
         }
         private void PlacePanel()
         {
@@ -170,7 +175,7 @@ namespace GaugeHarbor
         private void HidePanel()
         {
             if (!Panel.IsVisible) return;
-            hiddenAt = DateTime.UtcNow;
+            hidden.Restart();
             Panel.Hide();
         }
 
@@ -230,11 +235,7 @@ namespace GaugeHarbor
                     menu.Items.Add(MenuCommand("桌面小组件", prefs.WidgetVisible, ToggleWidget));
                     menu.Items.Add(new Separator());
                 }
-                var export = MenuCommand("面板数据导出", prefs.Export, delegate {
-                    prefs.Export = !prefs.Export;
-                    save();
-                    ExportChanged();
-                });
+                var export = MenuCommand("面板数据导出", prefs.Export, ExportChanged);
                 export.ToolTip = "将最新读数写入本机 GaugeHarbor/Panel/status.json，关闭时删除文件";
                 menu.Items.Add(export);
                 menu.Items.Add(new Separator());
@@ -280,6 +281,7 @@ namespace GaugeHarbor
         public void ShowWidget()
         {
             arranged = false;
+            Render(prefs.Collapsed ? rings : bars);
             Widget.Show();
             var area = Screen.PrimaryScreen.WorkingArea;
             int left = prefs.Left ?? (area.Right - (int)(Widget.Width * Desktop.Scale(Widget)) - 24);
@@ -295,7 +297,6 @@ namespace GaugeHarbor
             if (e.Handled || Mouse.LeftButton != MouseButtonState.Pressed) return;
             Widget.DragMove();
             ResizeWidget(false);
-            FitWidget();
             var frame = Desktop.Frame(Widget);
             prefs.Left = frame.X;
             prefs.Top = frame.Y;
@@ -316,6 +317,7 @@ namespace GaugeHarbor
             var hidden = prefs.Collapsed ? expandedView : compact;
             hidden.Visibility = Visibility.Collapsed;
             shown.Visibility = Visibility.Visible;
+            if (Widget.IsVisible) Render(prefs.Collapsed ? rings : bars);
             if (animate && SystemParameters.ClientAreaAnimation)
                 shown.BeginAnimation(UIElement.OpacityProperty, UI.Transition(0.15, 1, 240));
             var button = Widget.Part<Button>("Collapse");
@@ -326,31 +328,50 @@ namespace GaugeHarbor
             ResizeWidget(animate);
         }
 
-        public void ResizeWidget(bool animate)
+        private void ResizeWidget(bool animate)
         {
             if (!Widget.IsVisible || !arranged) return;
+            // Flush the ScrollViewer's pending visibility changes before measuring unconstrained.
+            Widget.UpdateLayout();
             var root = (FrameworkElement)Widget.Content;
             root.Measure(new Size(Widget.Width, double.PositiveInfinity));
             var bounds = Screen.FromHandle(Desktop.Handle(Widget)).WorkingArea;
             double limit = Math.Floor(bounds.Height / Desktop.Scale(Widget));
             double target = Math.Min(limit, Math.Ceiling(root.DesiredSize.Height) + 1);
-            if ((double)Widget.GetAnimationBaseValue(Window.HeightProperty) == target)
-            {
-                FitWidget();
-                return;
-            }
+            if (heightAnimation != null && heightAnimation.To == target) return;
             double from = Widget.Height;
-            Widget.BeginAnimation(Window.HeightProperty, null);
-            Widget.Height = target;
+            if (heightAnimation != null)
+            {
+                heightAnimation = null;
+                Widget.BeginAnimation(Window.HeightProperty, null);
+            }
+            if (Widget.Height != target) Widget.Height = target;
             if (animate && SystemParameters.ClientAreaAnimation && Math.Abs(from - target) > 1)
-                Widget.BeginAnimation(Window.HeightProperty, UI.Transition(from, target, 300));
+            {
+                var transition = heightAnimation = UI.Transition(from, target, 300);
+                transition.Completed += delegate {
+                    if (closing || heightAnimation != transition) return;
+                    heightAnimation = null;
+                    Widget.BeginAnimation(Window.HeightProperty, null);
+                    Widget.Height = target;
+                };
+                Widget.BeginAnimation(Window.HeightProperty, transition);
+            }
             FitWidget();
+        }
+
+        private void Render(Readouts view)
+        {
+            if (readings == null) readings = Reading.From(latest);
+            view.Update(latest, readings);
         }
 
         public void UpdateResources(Resources data, bool busy)
         {
-            var rows = Reading.From(data);
-            foreach (var view in views) view.Update(data, rows);
+            latest = data;
+            readings = null;
+            if (Panel.IsVisible) Render(tiles);
+            if (Widget.IsVisible) Render(prefs.Collapsed ? rings : bars);
             sampleButton.IsEnabled = !busy;
             string caption = busy ? "采样中…" : data == null ? "暂无采样" :
                 (prefs.AutoResources ? "采样 " : "已暂停 · ") + Format.Time(data.SampledAt, true);
@@ -370,26 +391,34 @@ namespace GaugeHarbor
                 window.Part<TextBlock>("DiskTime").Text = busy ? "刷新中…" : time;
             }
             if (busy && data != null) return;
-            menuList.Children.Clear();
-            widgetList.Children.Clear();
             if (data == null || data.Disks.Count == 0)
             {
+                diskViews.Clear();
+                menuList.Children.Clear();
+                widgetList.Children.Clear();
                 string empty = busy ? "正在检测磁盘…" : failed ? "读取失败，请重试" : "未发现物理磁盘";
                 menuList.Children.Add(UI.Text(empty, 12, false, "Detail"));
                 widgetList.Children.Add(UI.Text(empty, 10, false, "Detail"));
             }
-            if (data != null)
+            else
             {
-                expanded.RemoveWhere(key => !data.Disks.Exists(disk => disk.Key == key));
+                var next = new Dictionary<string, DiskViews>();
                 foreach (var disk in data.Disks)
                 {
-                    UI.Add(menuList, DiskViews.Card(disk, expanded, Panel.UpdateLayout), menuList.Children.Count == 0 ? 0 : 8);
-                    UI.Add(widgetList, DiskViews.WidgetRow(disk), widgetList.Children.Count == 0 ? 0 : 5);
+                    DiskViews view;
+                    if (!diskViews.TryGetValue(disk.Key, out view)) view = new DiskViews();
+                    view.Update(disk, Panel.UpdateLayout);
+                    DiskViews.Put(menuList, next.Count, view.Card, 8);
+                    DiskViews.Put(widgetList, next.Count, view.Row, 5);
+                    next[disk.Key] = view;
                 }
-                DiskViews.Volumes(Widget.Part<StackPanel>("Volumes"), data.Volumes);
+                diskViews = next;
+                foreach (var list in new [] { menuList, widgetList })
+                    if (list.Children.Count > next.Count) list.Children.RemoveRange(next.Count, list.Children.Count - next.Count);
             }
-            if (StatusChanged != null) StatusChanged(data == null || (failed && data.Overall == Health.Healthy)
-                ? Health.Unknown : data.Overall);
+            if (data != null) DiskViews.Volumes(Widget.Part<StackPanel>("Volumes"), data.Volumes);
+            health = data == null || (failed && data.Overall == Health.Healthy) ? Health.Unknown : data.Overall;
+            if (StatusChanged != null) StatusChanged(health);
             ResizeWidget(false);
         }
 

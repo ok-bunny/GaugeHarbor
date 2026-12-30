@@ -76,7 +76,20 @@ namespace GaugeHarbor
         public string Name { get { return string.IsNullOrWhiteSpace(Model) ? Id : Model; } }
         public string Id { get { return "磁盘 " + Index; } }
         public string Key { get { return Index + "#" + Model + "#" + Serial; } }
-        public string Connection { get { return Virtual ? "虚拟" : External ? "外接" : "内置"; } }
+        public string Connection
+        {
+            get
+            {
+                if (Virtual) return "虚拟";
+                if (External) return "外接";
+                switch (Bus)
+                {
+                    case "ATAPI": case "ATA": case "SATA": case "SAS": case "NVMe": case "MMC": case "UFS":
+                        return "内置";
+                    default: return null;
+                }
+            }
+        }
 
         private void Flag(Health state, string reason)
         {
@@ -93,7 +106,8 @@ namespace GaugeHarbor
                 Reasons.Add("虚拟磁盘未提供宿主机 SMART 数据");
                 return;
             }
-            if (Nvme != null || PredictFailure == false || new[] { 5, 197, 198 }.All(Ata.ContainsKey))
+            if (Nvme != null ? Spare.HasValue && Threshold.HasValue :
+                PredictFailure == false || new[] { 5, 197, 198 }.All(Ata.ContainsKey))
                 State = Health.Healthy;
             if (PredictFailure == true) Flag(Health.Critical, "设备自报 SMART 阈值超限（Failing）");
             if (WindowsHealth == 2) Flag(Health.Critical, "Windows 存储服务报告磁盘异常");
@@ -186,9 +200,8 @@ namespace GaugeHarbor
 
     internal sealed class Volume
     {
-        public string Name;
+        public string Name, Connection;
         public long Used, Total;
-        public bool Internal;
     }
 
     internal sealed class Storage

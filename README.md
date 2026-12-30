@@ -4,15 +4,17 @@
 
 GaugeHarbor (仪表港), formerly DiskHealth, is a read-only system monitor for **macOS and Windows 11**. Open the Mac menu bar or Windows system tray panel to check drive health, CPU, memory, swap, uptime and live network speeds. Both versions include a desktop widget and a Simplified Chinese interface.
 
-## What’s new in 1.1.6
+## Current releases
 
-Version 1.1.6 is available for macOS and Windows 11. Both builds support version 1 JSON dashboard export. Open **…** in the upper right of the panel and select **面板数据导出** to share the latest readings with a local dashboard.
+**[Windows 11 · 1.1.7](https://github.com/ok-bunny/GaugeHarbor/releases/tag/v1.1.7)** fixes an issue where the widget stayed at its compact height after a refresh. It also protects settings when files are locked, retries dashboard cleanup, and improves NVMe health checks and USB drive labels. **[macOS · 1.1.6](https://github.com/ok-bunny/GaugeHarbor/releases/tag/v1.1.6)** is unchanged.
 
 ## Install
 
 ### Windows 11
 
-Download the [Windows 11 portable ZIP](https://github.com/ok-bunny/GaugeHarbor/releases/download/v1.1.6/GaugeHarbor-1.1.6-Windows11.zip), extract the files and run `GaugeHarbor.exe`. Click the gauge in the system tray to reopen the panel. The ZIP includes buildable source code. This build was tested in a Parallels Windows 11 ARM64 virtual machine. [Windows source ZIP](https://github.com/ok-bunny/GaugeHarbor/releases/download/v1.1.6/GaugeHarbor-1.1.6-Windows11-source.zip) · [Windows checksums](https://github.com/ok-bunny/GaugeHarbor/releases/download/v1.1.6/SHA256SUMS-Windows11.txt) · [Windows guide (简体中文)](windows/README.md)
+Quit the previous version, download the [1.1.7 portable ZIP](https://github.com/ok-bunny/GaugeHarbor/releases/download/v1.1.7/GaugeHarbor-1.1.7-Windows11.zip), extract it and run `GaugeHarbor.exe`. Your settings carry over. Click the gauge in the system tray to reopen the panel. The ZIP includes buildable source and was tested in a Parallels Windows 11 ARM64 virtual machine.
+
+[Windows source ZIP](https://github.com/ok-bunny/GaugeHarbor/releases/download/v1.1.7/GaugeHarbor-1.1.7-Windows11-source.zip) · [Windows checksums](https://github.com/ok-bunny/GaugeHarbor/releases/download/v1.1.7/SHA256SUMS-Windows11.txt) · [Windows guide (简体中文)](windows/README.md)
 
 ### macOS 14 or later on Apple silicon
 
@@ -37,7 +39,7 @@ SMART coverage depends on the drive, enclosure, driver and permissions. Virtual 
 
 ## Local data and appearance
 
-Dashboard export is off by default. When enabled, GaugeHarbor saves the latest CPU, memory and network readings, volume names and usage, drive models, temperatures and health ratings locally. Resources and drives update on their own refresh schedules, with separate timestamps. The file excludes drive serial numbers. Turning off export removes the file.
+Dashboard export is off by default. Open **…** in the panel and select **面板数据导出** to enable it. When enabled, GaugeHarbor saves the latest CPU, memory and network readings, volume names and usage, drive models, temperatures and health ratings locally. Resources and drives update on their own refresh schedules, with separate timestamps. The file excludes drive serial numbers. Turning off export removes the file. On Windows, GaugeHarbor retries if another app has the file open.
 
 - macOS writes to `~/Library/Application Support/GaugeHarbor/Panel/status.json`
 - Windows writes to `%LOCALAPPDATA%\GaugeHarbor\Panel\status.json`
@@ -50,7 +52,7 @@ The panel can sample the brightness of a thumbnail of the local static wallpaper
 
 ### Windows 11
 
-Run `windows\build.cmd` from the repository root to build `dist\windows\GaugeHarbor.exe`. Run `windows\build.cmd test` to build and test. Use the main branch or the Windows source ZIP above, both of which include the shared artwork at `app/Resources/GaugeHarbor.png`. The automatically generated GitHub source archives for the original `v1.1.6` tag contain the macOS release.
+Run `windows\build.cmd` from the repository root to build `dist\windows\GaugeHarbor.exe`. Run `windows\build.cmd test` to build and test. Use the [v1.1.7 source tree](https://github.com/ok-bunny/GaugeHarbor/tree/v1.1.7) or the Windows source ZIP above. Both include the shared artwork at `app/Resources/GaugeHarbor.png`.
 
 ### macOS
 

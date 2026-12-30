@@ -15,9 +15,9 @@ using Forms = System.Windows.Forms;
 [assembly: AssemblyDescription("GaugeHarbor · 仪表港")]
 [assembly: AssemblyCompany("GaugeHarbor contributors")]
 [assembly: AssemblyProduct("GaugeHarbor")]
-[assembly: AssemblyVersion("1.1.6.15")]
-[assembly: AssemblyFileVersion("1.1.6.15")]
-[assembly: AssemblyInformationalVersion("1.1.6")]
+[assembly: AssemblyVersion("1.1.7.16")]
+[assembly: AssemblyFileVersion("1.1.7.16")]
+[assembly: AssemblyInformationalVersion("1.1.7")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
 namespace GaugeHarbor
@@ -52,27 +52,73 @@ namespace GaugeHarbor
     internal sealed class MonitorApp : IDisposable
     {
         private readonly LocalFiles files;
-        private readonly Preferences prefs;
-        internal readonly Dashboard UI;
+        private Preferences prefs;
+        internal Dashboard UI { get; private set; }
         private readonly DispatcherTimer resourcesTimer = new DispatcherTimer();
         private readonly DispatcherTimer disksTimer = new DispatcherTimer();
+        private readonly DispatcherTimer retry = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         private readonly Forms.NotifyIcon tray = new Forms.NotifyIcon();
         private readonly CancellationTokenSource stopping = new CancellationTokenSource();
         private Resources current;
         private Counters previous;
         private Storage drives;
-        private bool checkingDrives, failedScan, quitting, exportFailed;
+        private bool checkingDrives, failedScan, quitting, exportFailed, saveFailed;
+        private readonly Action<string> notify;
         private int generation;
         private Health trayHealth = Health.Unknown;
         private bool trayDark;
 
-        public MonitorApp(LocalFiles local)
+        public MonitorApp(LocalFiles local, Action<string> showWarning = null)
         {
             // The initial sample may start before the first WPF message loop. Always resume
             // UI work on this dispatcher's thread, including calls from the tray icon.
             SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
             files = local;
+            notify = showWarning ?? (message => tray.ShowBalloonTip(4000, "GaugeHarbor", message, Forms.ToolTipIcon.Warning));
+            retry.Tick += delegate {
+                if (UI == null) { Start(); return; }
+                if (saveFailed) Save();
+                if (exportFailed) Publish(true);
+                if (!saveFailed && !exportFailed) retry.Stop();
+            };
+            resourcesTimer.Tick += delegate { Sample(generation); };
+            disksTimer.Tick += delegate { RefreshDisks(); };
+            tray.MouseClick += (sender, e) => {
+                if (UI == null || quitting) return;
+                if (e.Button == Forms.MouseButtons.Left) UI.TogglePanel(Forms.Cursor.Position);
+                if (e.Button == Forms.MouseButtons.Right) UI.ShowMenu(null, false);
+            };
+            RefreshTray(Health.Unknown);
+            tray.Visible = true;
+        }
+
+        private void Quit()
+        {
+            Dispose();
+            Application.Current.Shutdown();
+        }
+
+        public void Start()
+        {
+            if (quitting || UI != null) return;
             prefs = files.Load();
+            if (prefs == null)
+            {
+                if (!retry.IsEnabled)
+                {
+                    tray.ContextMenu = new Forms.ContextMenu();
+                    tray.ContextMenu.MenuItems.Add("退出 GaugeHarbor", delegate { Quit(); });
+                    notify("暂时无法读取设置，将自动重试。已有配置和面板文件保持不变。");
+                    retry.Start();
+                }
+                return;
+            }
+            retry.Stop();
+            if (tray.ContextMenu != null)
+            {
+                tray.ContextMenu.Dispose();
+                tray.ContextMenu = null;
+            }
             UI = new Dashboard(prefs, Save);
             UI.Sample += RestartSample;
             UI.Scan += RefreshDisks;
@@ -87,25 +133,10 @@ namespace GaugeHarbor
                     UI.UpdateResources(current, false);
                 }
             };
-            UI.ExportChanged += delegate { Publish(true); };
-            UI.Quit += delegate {
-                Dispose();
-                Application.Current.Shutdown();
-            };
+            UI.ExportChanged += ToggleExport;
+            UI.Quit += Quit;
             UI.StatusChanged += RefreshTray;
-            resourcesTimer.Tick += delegate { Sample(generation); };
-            disksTimer.Tick += delegate { RefreshDisks(); };
-            tray.MouseClick += (sender, e) => {
-                if (e.Button == Forms.MouseButtons.Left) UI.TogglePanel(Forms.Cursor.Position);
-                if (e.Button == Forms.MouseButtons.Right) UI.ShowMenu(null, false);
-            };
-            RefreshTray(Health.Unknown);
-            tray.Visible = true;
-        }
-
-        public void Start()
-        {
-            Publish(true);
+            if (!prefs.Export) Publish(true);
             if (prefs.WidgetVisible) UI.ShowWidget();
             Open();
             RestartSample();
@@ -113,7 +144,7 @@ namespace GaugeHarbor
         }
         public void Open()
         {
-            if (quitting) return;
+            if (quitting || UI == null) return;
             var rect = Forms.Screen.FromPoint(Forms.Cursor.Position).WorkingArea;
             UI.ShowPanel(new System.Drawing.Point(rect.Right - 10, rect.Bottom - 4));
         }
@@ -158,7 +189,6 @@ namespace GaugeHarbor
             }
             if (quitting || generation != version) return;
             UI.UpdateResources(current, false);
-            RefreshTray(trayHealth);
             if (prefs.AutoResources)
             {
                 resourcesTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(100, 2000 - started.ElapsedMilliseconds));
@@ -205,29 +235,44 @@ namespace GaugeHarbor
             disksTimer.Start();
         }
 
-        private void Save()
+        private void ToggleExport()
         {
-            try { files.Save(prefs); }
-            catch (IOException) { Notify("无法保存设置，请检查本地应用数据目录。"); }
-            catch (UnauthorizedAccessException) { Notify("没有保存配置的权限。"); }
-        }
-        private void Publish(bool cleanWhenDisabled = false)
-        {
-            if (!prefs.Export && !cleanWhenDisabled && !exportFailed) return;
-            try
+            bool enabling = !prefs.Export;
+            prefs.Export = enabling;
+            Save();
+            if (saveFailed && enabling)
             {
-                files.Publish(prefs, current, drives);
-                exportFailed = false;
-                return;
+                prefs.Export = false;
+                notify("设置未保存，面板数据导出仍然关闭。");
             }
+            else if (saveFailed && !TryWrite(files.BlockExport))
+                notify("已停止本次导出，但无法记录关闭选择。请检查目录权限，程序将自动重试。");
+            Publish(true);
+        }
+
+        private bool TryWrite(Action write)
+        {
+            try { write(); return true; }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
-            if (!exportFailed) Notify("面板文件更新失败，请检查本地应用数据目录。");
-            exportFailed = true;
+            if (!quitting) retry.Start();
+            return false;
         }
-        private void Notify(string message)
+
+        private void Save()
         {
-            tray.ShowBalloonTip(4000, "GaugeHarbor", message, Forms.ToolTipIcon.Warning);
+            bool wasPending = saveFailed;
+            saveFailed = !TryWrite(() => files.Save(prefs));
+            if (saveFailed && !wasPending) notify("暂时无法保存设置，将自动重试。");
+        }
+
+        private void Publish(bool cleanWhenDisabled = false)
+        {
+            if (!prefs.Export && !cleanWhenDisabled) return;
+            bool wasPending = exportFailed;
+            exportFailed = !TryWrite(() => files.Publish(prefs, current, drives));
+            if (exportFailed && !wasPending)
+                notify(prefs.Export ? "面板文件更新失败，将自动重试。" : "面板文件暂时无法删除，将自动重试。");
         }
 
         [DllImport("user32.dll")]
@@ -264,15 +309,19 @@ namespace GaugeHarbor
         {
             if (quitting) return;
             quitting = true;
+            retry.Stop();
+            if (saveFailed) Save();
+            if (exportFailed && !prefs.Export) Publish(true);
             stopping.Cancel();
             resourcesTimer.Stop();
             disksTimer.Stop();
             stopping.Dispose();
             tray.Visible = false;
             var icon = tray.Icon;
+            if (tray.ContextMenu != null) tray.ContextMenu.Dispose();
             tray.Dispose();
             if (icon != null) icon.Dispose();
-            UI.Close();
+            if (UI != null) UI.Close();
         }
     }
 }

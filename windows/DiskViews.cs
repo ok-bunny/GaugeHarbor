@@ -1,13 +1,42 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 
 namespace GaugeHarbor
 {
-    internal static class DiskViews
+    internal sealed class DiskViews
     {
+        private Disk current;
+        private bool expanded;
+        private StackPanel details;
+        private readonly Dictionary<string, TextBlock> detailValues = new Dictionary<string, TextBlock>();
+        public Border Card { get; private set; }
+        public FrameworkElement Row { get; private set; }
+
+        public void Update(Disk disk, Action reflow)
+        {
+            var old = current;
+            current = disk;
+            bool rowChanged = old == null || old.State != disk.State || old.Temperature != disk.Temperature;
+            if (rowChanged) Row = WidgetRow(disk);
+            if (rowChanged || old.Connection != disk.Connection || old.Bus != disk.Bus || old.Size != disk.Size ||
+                old.Spare != disk.Spare || old.Threshold != disk.Threshold || old.Wear != disk.Wear ||
+                !old.Reasons.SequenceEqual(disk.Reasons))
+                Card = BuildCard(disk, reflow);
+            if (expanded) RefreshDetails();
+        }
+
+        public static void Put(Panel list, int index, FrameworkElement view, double gap)
+        {
+            if (index < list.Children.Count && list.Children[index] == view) return;
+            if (view.Parent == list) list.Children.Remove(view);
+            view.Margin = new Thickness(0, index == 0 ? 0 : gap, 0, 0);
+            list.Children.Insert(index, view);
+        }
+
         public static void Summary(Window window, Storage storage, bool failed, bool widget)
         {
             Health state = failed || storage == null ? Health.Unknown : storage.Overall;
@@ -43,7 +72,7 @@ namespace GaugeHarbor
             UI.Add(card, row, 6);
         }
 
-        public static Border Card(Disk disk, HashSet<string> expanded, Action reflow)
+        private Border BuildCard(Disk disk, Action reflow)
         {
             string ink = UI.Ink(disk.State);
             var stack = new StackPanel();
@@ -67,7 +96,8 @@ namespace GaugeHarbor
             var model = UI.Text(disk.Name, 13.5, true, "Ink");
             model.ToolTip = disk.Name;
             description.Children.Add(model);
-            var info = new List<string> { disk.Id, disk.Connection };
+            var info = new List<string> { disk.Id };
+            if (disk.Connection != null) info.Add(disk.Connection);
             if (!string.IsNullOrWhiteSpace(disk.Bus)) info.Add(disk.Bus);
             if (disk.Size.HasValue) info.Add(Format.Size(disk.Size, false));
             var subtitle = UI.Text(string.Join(" · ", info), 10.5, false, "Detail");
@@ -88,10 +118,11 @@ namespace GaugeHarbor
                 UI.Add(stack, label, 7);
             }
 
-            var details = new StackPanel { Visibility = expanded.Contains(disk.Key) ? Visibility.Visible : Visibility.Collapsed };
+            detailValues.Clear();
+            details = new StackPanel { Visibility = expanded ? Visibility.Visible : Visibility.Collapsed };
             var arrow = UI.Icon("right", 11, "Detail");
             arrow.Margin = new Thickness(0, 0, 5, 0);
-            UI.Angle(arrow, expanded.Contains(disk.Key) ? 90 : 0, false);
+            UI.Angle(arrow, expanded ? 90 : 0, false);
             var button = new Button {
                 Content = UI.Horizontal(arrow, UI.Text("详细数据", 11, true, "Ink")),
                 Style = (Style)Application.Current.FindResource("Bare"), Padding = new Thickness(1,3,5,3),
@@ -99,22 +130,13 @@ namespace GaugeHarbor
             };
             System.Windows.Automation.AutomationProperties.SetName(button, disk.Id + " 详细数据");
             button.Click += delegate {
-                bool show = details.Visibility != Visibility.Visible;
-                if (show) expanded.Add(disk.Key); else expanded.Remove(disk.Key);
-                details.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-                UI.Angle(arrow, show ? 90 : 0, true);
+                expanded = !expanded;
+                if (expanded) RefreshDetails();
+                details.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+                UI.Angle(arrow, expanded ? 90 : 0, true);
                 reflow();
             };
             UI.Add(stack, button, 6);
-            foreach (var pair in disk.Details())
-            {
-                var left = UI.Text(pair.Key, 10.5, false, "Detail");
-                var right = UI.Text(pair.Value, 10.5, false, "Ink");
-                right.MaxWidth = 222;
-                right.TextWrapping = TextWrapping.Wrap;
-                right.TextAlignment = TextAlignment.Right;
-                UI.Add(details, UI.Pair(left, right), 4);
-            }
             stack.Children.Add(details);
             var card = UI.Box(stack, "Surface", 11, new Thickness(11));
             card.BorderThickness = new Thickness(1);
@@ -122,7 +144,29 @@ namespace GaugeHarbor
             return card;
         }
 
-        public static FrameworkElement WidgetRow(Disk disk)
+        private void RefreshDetails()
+        {
+            var fields = current.Details();
+            if (detailValues.Keys.SequenceEqual(fields.Keys))
+            {
+                foreach (var pair in fields) detailValues[pair.Key].Text = pair.Value;
+                return;
+            }
+            detailValues.Clear();
+            details.Children.Clear();
+            foreach (var pair in fields)
+            {
+                var left = UI.Text(pair.Key, 10.5, false, "Detail");
+                var right = UI.Text(pair.Value, 10.5, false, "Ink");
+                right.MaxWidth = 222;
+                right.TextWrapping = TextWrapping.Wrap;
+                right.TextAlignment = TextAlignment.Right;
+                UI.Add(details, UI.Pair(left, right), 4);
+                detailValues[pair.Key] = right;
+            }
+        }
+
+        private static FrameworkElement WidgetRow(Disk disk)
         {
             var icon = UI.Icon(disk.State.ToString(), 11, UI.Ink(disk.State));
             icon.Margin = new Thickness(0, 0, 5, 0);
@@ -145,7 +189,7 @@ namespace GaugeHarbor
                 double ratio = (double)volume.Used / volume.Total;
                 string color = ratio >= 0.95 ? "Critical" : ratio >= 0.8 ? "Warning" : "Accent";
                 var percent = UI.Text(Math.Floor(ratio * 100) + "%", 10.5, true, ratio < .8 ? "Ink" : color);
-                var name = UI.Text(volume.Name + (volume.Internal ? "  内置" : ""), 10.5, true, "Ink");
+                var name = UI.Text(volume.Name + (volume.Connection == null ? "" : "  " + volume.Connection), 10.5, true, "Ink");
                 name.ToolTip = volume.Name;
                 UI.Add(list, UI.Pair(name, percent), 6);
                 var meter = new Meter(color, false);

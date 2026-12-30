@@ -172,6 +172,77 @@ namespace GaugeHarbor
                 inventory.Disks.Count, inventory.Volumes.Count);
         }
 
+        private static void RecoveryTest()
+        {
+            string folder = Path.Combine(Path.GetTempPath(), "GaugeHarbor-recovery-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            try
+            {
+                var files = new LocalFiles(folder);
+                string path = Path.Combine(folder, "settings.json");
+                File.WriteAllText(path, "{\"Pinned\":true,\"Interval\":\"bad\",\"Top\":0.5,\"Left\":{},\"Export\":1}");
+                var parsed = files.Load();
+                Check(parsed.Pinned && parsed.Interval == 60 && parsed.Top == null && parsed.Left == null &&
+                    !parsed.Export, "Recover valid fields without coerced opt-in");
+                File.WriteAllText(path, "{bad");
+                Check(!files.Load().Export, "Truncated settings");
+                var prefs = new Preferences { Export = true, Pinned = true, Interval = 300 };
+                files.Save(prefs);
+                Check(File.ReadAllText(path + ".invalid") == "{bad", "Preserve malformed file");
+                files.Publish(prefs, new Resources { SampledAt = SystemProbe.Now }, ExampleStorage());
+                string before = File.ReadAllText(files.PanelFile);
+                using (var app = new MonitorApp(files, delegate { }))
+                {
+                    using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None))
+                    {
+                        app.Start();
+                        Check(app.UI == null && File.ReadAllText(files.PanelFile) == before, "Locked startup");
+                    }
+                    Until(() => app.UI != null && app.UI.Panel.Part<Button>("Sample").IsEnabled &&
+                        app.UI.Panel.Part<Button>("Scan").IsEnabled, "Settings lock recovery");
+                    Click(app.UI.Panel, "WidgetButton");
+                    var saved = files.Load();
+                    Check(saved.Export && saved.WidgetVisible && saved.Pinned && saved.Interval == 300, "No default overwrite");
+                    if (!app.UI.Panel.IsVisible) app.Open();
+                    using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                    {
+                        Choose(app.UI, "More", "面板数据导出");
+                        Check(!File.Exists(files.PanelFile), "Stop immediately on blocked save");
+                        app.Dispose();
+                        Check(!new LocalFiles(folder).Load().Export, "Remember opt-out after blocked exit");
+                    }
+                }
+                using (var app = new MonitorApp(new LocalFiles(folder), delegate { }))
+                {
+                    app.Start();
+                    var view = app.UI;
+                    Until(() => view.Panel.Part<Button>("Sample").IsEnabled &&
+                        view.Panel.Part<Button>("Scan").IsEnabled, "Restart after blocked opt-out");
+                    Check(!File.Exists(files.PanelFile), "Restart must not resume export");
+                    using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                    {
+                        Click(view.Widget, "Pin");
+                        Choose(view, "More", "面板数据导出");
+                        Check(!File.Exists(files.PanelFile), "Do not export before opt-in is saved");
+                    }
+                    Until(() => !files.Load().Pinned, "Independent settings save retry");
+                    if (!view.Panel.IsVisible) app.Open();
+                    Choose(view, "More", "面板数据导出");
+                    Check(files.Load().Export && File.Exists(files.PanelFile), "Explicit opt-in after recovery");
+                    using (File.Open(files.PanelFile, FileMode.Open, FileAccess.Read, FileShare.Read))
+                    {
+                        Choose(view, "More", "面板数据导出");
+                        Check(!files.Load().Export && File.Exists(files.PanelFile), "Busy panel file");
+                    }
+                    Until(() => !File.Exists(files.PanelFile), "Retry cleanup with both sampling timers off");
+                }
+                string key = @"HKEY_CURRENT_USER\Software\GaugeHarbor-Missing-" + Guid.NewGuid().ToString("N");
+                Check(!Palette.Dark(true, key) && !Palette.Dark(false, key), "Missing theme key");
+                Console.WriteLine("PASS settings locks, malformed input, export opt-out/restart/retry and missing theme");
+            }
+            finally { Directory.Delete(folder, true); }
+        }
+
         private static void DriveTest()
         {
             var drive = new Disk { Index = 17, Model = "Device" };
@@ -202,6 +273,36 @@ namespace GaugeHarbor
             NvmeLog.Decode(nvme, log);
             nvme.Evaluate();
             Check(nvme.State == Health.Critical, "NVMe critical warning");
+
+            var page = new byte[512];
+            page[1] = page[2] = page[3] = page[4] = 255;
+            var unknown = new Disk();
+            NvmeLog.Decode(unknown, page);
+            unknown.Evaluate();
+            Check(unknown.Nvme == null && unknown.State == Health.Unknown, "Invalid NVMe page");
+            page[1] = 53;
+            page[2] = 1;
+            NvmeLog.Decode(unknown, page);
+            unknown.Evaluate();
+            Check(unknown.Temperature == 36 && unknown.State == Health.Unknown, "Temperature alone is not health");
+            page[0] = 2;
+            NvmeLog.Decode(unknown, page);
+            unknown.Evaluate();
+            Check(unknown.State == Health.Critical, "Keep warnings on partial NVMe page");
+
+            var partitions = new List<Row> {
+                new Row { { "DriveLetter", 'C' }, { "DiskNumber", 1 } },
+                new Row { { "DriveLetter", 68 }, { "DiskNumber", 2 } }
+            };
+            var disks = new List<Disk> {
+                new Disk { Index = 2, Bus = "USB", External = true }, new Disk { Index = 1, Bus = "NVMe" }
+            };
+            Check(StorageProbe.VolumeConnection('C', partitions, disks) == "内置" &&
+                StorageProbe.VolumeConnection('D', partitions, disks) == "外接" &&
+                StorageProbe.VolumeConnection('E', partitions, disks) == null, "Volume mapping by physical disk");
+            partitions.Add(new Row { { "DriveLetter", "D" }, { "DiskNumber", 1 } });
+            Check(StorageProbe.VolumeConnection('D', partitions, disks) == null, "Ambiguous device mapping");
+            Console.WriteLine("PASS partial SMART pages and USB volume mapping");
         }
 
         private static Storage ExampleStorage()
@@ -211,7 +312,7 @@ namespace GaugeHarbor
             {
                 var disk = new Disk {
                     Model = new [] { "Studio SSD", "Atlas NVMe", "Archive HDD" }[i],
-                    Index = i, Serial = "PRIVATE-EXAMPLE", Firmware = "1.0", Bus = i == 2 ? "USB" : "PCIe",
+                    Index = i, Serial = "PRIVATE-EXAMPLE", Firmware = "1.0", Bus = i == 2 ? "USB" : "NVMe",
                     External = i != 0, PredictFailure = false, Size = 1000000000000,
                     Temperature = new [] { 36, 42, 31 }[i]
                 };
@@ -225,7 +326,7 @@ namespace GaugeHarbor
                 disk.Evaluate();
                 result.Disks.Add(disk);
             }
-            result.Volumes.Add(new Volume { Name = "Windows (C:)", Used = 390000000000, Total = 1000000000000, Internal = true });
+            result.Volumes.Add(new Volume { Name = "Windows (C:)", Used = 390000000000, Total = 1000000000000, Connection = "内置" });
             result.Volumes.Add(new Volume { Name = "Archive (D:)", Used = 800000000000, Total = 2000000000000 });
             return result;
         }
@@ -263,6 +364,18 @@ namespace GaugeHarbor
                 Console.WriteLine("Visible panel={0} active={1} widget={2}", view.Panel.IsVisible, view.Panel.IsActive, view.Widget.IsVisible);
                 Check(view.Widget.IsVisible, "Widget window");
                 ToggleDetails(view.Panel);
+                var cards = view.Panel.Part<StackPanel>("DiskList").Children;
+                var rows = view.Widget.Part<StackPanel>("DiskList").Children;
+                var stableCard = cards[0];
+                var stableRow = rows[0];
+                var changed = ExampleStorage();
+                changed.Disks[1].Temperature = 46;
+                view.UpdateStorage(changed, false, false);
+                Check(cards[0] == stableCard && rows[0] == stableRow, "Reuse unchanged drive controls");
+                changed.Disks.RemoveAt(1);
+                view.UpdateStorage(changed, false, false);
+                Check(cards.Count == 2 && rows.Count == 2 && cards[0] == stableCard, "Remove disconnected drive");
+                view.UpdateStorage(drives, false, false);
                 Click(view.Widget, "Pin");
                 Check(view.Widget.Topmost && files.Load().Pinned, "Pin");
                 Click(view.Widget, "Pin");
@@ -285,9 +398,23 @@ namespace GaugeHarbor
                         view.Panel.ActualWidth, view.Panel.ActualHeight, view.Widget.ActualWidth, fullHeight, view.Widget.ActualHeight);
                     Check(Math.Abs(Desktop.Frame(view.Widget).Top - y) <= 1, "Expansion anchor");
                     Check(view.Widget.ActualHeight < fullHeight && files.Load().Collapsed, "Collapsed size");
-                    Click(view.Widget, "Collapse");
-                    Wait(480);
-                    Check(!files.Load().Collapsed && Math.Abs(view.Widget.ActualHeight - fullHeight) <= 1, "Expanded size");
+                    for (int pass = 0; pass < 3; pass++)
+                    {
+                        resources.Cpu = 31 + pass;
+                        view.UpdateResources(resources, false);
+                        Wait(150);
+                        Click(view.Widget, "Collapse");
+                        Wait(480);
+                        Check(!files.Load().Collapsed && Math.Abs(view.Widget.ActualHeight - fullHeight) <= 1 &&
+                            view.Widget.Part<ScrollViewer>("Scroll").ScrollableHeight < 1, "Expand after compact sampling");
+                        if (pass < 2)
+                        {
+                            Click(view.Widget, "Collapse");
+                            Wait(480);
+                            Check(view.Widget.ActualHeight < fullHeight, "Repeat collapse");
+                        }
+                    }
+                    Console.WriteLine("PASS {0} three sample / expand cycles", theme);
                 }
                 Click(view.Panel, "WidgetButton");
                 Check(!view.Widget.IsVisible && !files.Load().WidgetVisible, "Visibility off");
@@ -327,6 +454,7 @@ namespace GaugeHarbor
                 app.Resources = (ResourceDictionary)UI.Load("Styles.xaml");
                 Exercise(args.Length > 0 ? args[0] : "");
                 LiveTest();
+                RecoveryTest();
                 app.Shutdown();
                 Console.WriteLine("PASS samples, SMART, export and WPF");
                 return 0;
